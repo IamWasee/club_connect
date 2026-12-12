@@ -1,4 +1,5 @@
--- OPEN ACCESS. READ THIS BEFORE RUNNING IT.
+-- DEPRECATED: authentication is required. This migration intentionally does
+-- not grant anonymous access.
 --
 -- ClubConnect has no login yet: people pick who they are from a menu. There is
 -- therefore no `auth.uid()` for a policy to check, so the only way the shared
@@ -21,23 +22,4 @@
 --   drop policy "demo open read" on public.users;   -- and so on per table
 -- or simply re-run 0001, which leaves RLS on with nothing granted.
 
-do $$
-declare t text;
-begin
-  foreach t in array array[
-    'users', 'clubs', 'club_members', 'posts', 'reactions',
-    'events', 'event_signups', 'council'
-  ] loop
-    execute format(
-      'drop policy if exists "demo open access" on public.%I', t
-    );
-    execute format(
-      'create policy "demo open access" on public.%I
-         for all to anon, authenticated
-         using (true) with check (true)', t
-    );
-    execute format(
-      'grant select, insert, update, delete on public.%I to anon, authenticated', t
-    );
-  end loop;
-end $$;
+-- Access is granted by the Auth-backed policies in 0005_auth.sql.

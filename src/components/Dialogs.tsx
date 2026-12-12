@@ -7,7 +7,16 @@ import { PhotoUpload } from "@/components/PhotoUpload";
 import { Button, Field, TextArea, TextInput } from "@/components/ui";
 import { useActions, useDemo } from "@/demo/store";
 import { councilSeat } from "@/demo/selectors";
-import { BIO_MAX, CONTRIBUTION_MAX } from "@/demo/types";
+import {
+  BIO_MAX,
+  CARD_COLORS,
+  CONTRIBUTION_MAX,
+  INTERESTS_MAX,
+  INTEREST_LEN_MAX,
+  PRONOUNS_MAX,
+  cardColorValue,
+} from "@/demo/types";
+import type { CardColor } from "@/demo/types";
 import type { User } from "@/demo/types";
 
 /**
@@ -138,6 +147,9 @@ export function ProfileDialog({
       facebook: draft.facebook?.trim().replace(/^@/, ""),
       publicEmail: draft.publicEmail?.trim(),
       contribution: draft.contribution?.slice(0, CONTRIBUTION_MAX),
+      pronouns: draft.pronouns?.trim().slice(0, PRONOUNS_MAX) ?? "",
+      cardColor: draft.cardColor,
+      interests: (draft.interests ?? []).slice(0, INTERESTS_MAX),
     });
     onClose();
   }
@@ -168,6 +180,26 @@ export function ProfileDialog({
               onChange={(e) => setDraft({ ...draft, displayName: e.target.value })}
             />
           </Field>
+
+          <Field label="Pronouns" hint="Optional. Shown after your name.">
+            <TextInput
+              value={draft.pronouns ?? ""}
+              maxLength={PRONOUNS_MAX}
+              autoComplete="off"
+              onChange={(e) => setDraft({ ...draft, pronouns: e.target.value })}
+              placeholder="she/her"
+            />
+          </Field>
+
+          <ColorPicker
+            value={draft.cardColor}
+            onChange={(cardColor) => setDraft({ ...draft, cardColor })}
+          />
+
+          <InterestsInput
+            value={draft.interests ?? []}
+            onChange={(interests) => setDraft({ ...draft, interests })}
+          />
 
           <Field label="Description" hint={`${bio.length}/${BIO_MAX} characters.`}>
             <TextArea
@@ -301,5 +333,121 @@ export function DeleteAccountDialog({
         )
       }
     />
+  );
+}
+
+/** Eight fixed accents. The database refuses anything else (0029). */
+function ColorPicker({
+  value,
+  onChange,
+}: {
+  value: CardColor | undefined;
+  onChange: (value: CardColor | undefined) => void;
+}) {
+  const keys = Object.keys(CARD_COLORS) as CardColor[];
+  return (
+    <fieldset>
+      <legend className="mb-2 block text-sm font-medium">Card colour</legend>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onChange(undefined)}
+          aria-pressed={value === undefined}
+          className={`h-8 rounded-full border px-3 text-xs transition-colors ${
+            value === undefined ? "border-ink text-ink" : "border-line text-subtle hover:border-ink"
+          }`}
+        >
+          None
+        </button>
+        {keys.map((key) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => onChange(key)}
+            aria-label={key}
+            aria-pressed={value === key}
+            title={key}
+            className={`h-8 w-8 rounded-full transition-shadow ${
+              value === key ? "ring-2 ring-ink ring-offset-2 ring-offset-[var(--color-surface)]" : ""
+            }`}
+            style={{ background: cardColorValue(key) }}
+          />
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Up to five short tags. Enter or comma adds one; × removes it. */
+function InterestsInput({
+  value,
+  onChange,
+}: {
+  value: string[];
+  onChange: (value: string[]) => void;
+}) {
+  const [text, setText] = useState("");
+  const full = value.length >= INTERESTS_MAX;
+
+  function add(raw: string = text) {
+    const tag = raw.trim().replace(/,$/, "").slice(0, INTEREST_LEN_MAX);
+    if (!tag || full) return;
+    if (value.some((v) => v.toLowerCase() === tag.toLowerCase())) {
+      setText("");
+      return;
+    }
+    onChange([...value, tag]);
+    setText("");
+  }
+
+  return (
+    <Field
+      label="Interests"
+      hint={full ? `That's the maximum of ${INTERESTS_MAX}.` : `Up to ${INTERESTS_MAX}. Press Enter to add.`}
+    >
+      <div>
+        {value.length > 0 ? (
+          <ul className="mb-2 flex flex-wrap gap-1.5">
+            {value.map((tag) => (
+              <li
+                key={tag}
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-paper py-0.5 pl-2.5 pr-1 text-xs"
+              >
+                {tag}
+                <button
+                  type="button"
+                  aria-label={`Remove ${tag}`}
+                  onClick={() => onChange(value.filter((v) => v !== tag))}
+                  className="grid h-5 w-5 place-items-center rounded-full text-subtle hover:bg-down-soft hover:text-down"
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <TextInput
+          value={text}
+          maxLength={INTEREST_LEN_MAX + 1}
+          disabled={full}
+          autoComplete="off"
+          placeholder={full ? "" : "Robotics, debate, photography…"}
+          onChange={(e) => {
+            const next = e.target.value;
+            if (next.endsWith(",")) add(next);
+            else setText(next);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add();
+            } else if (e.key === "Backspace" && text === "" && value.length > 0) {
+              onChange(value.slice(0, -1));
+            }
+          }}
+          onBlur={() => add()}
+        />
+      </div>
+    </Field>
   );
 }

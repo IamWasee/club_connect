@@ -1,0 +1,47 @@
+# Types, tests and a production build on every push and pull request.
+#
+# Deliberately no deploy step: Netlify builds from the repository itself, so
+# duplicating it here would just mean two ways to ship. This gate exists to
+# stop a red build reaching that point.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+# A new push to the same branch cancels the run already in flight.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Test
+        run: npm test
+
+      # The two public Supabase values are compiled into the browser bundle at
+      # build time, so the build needs *something* present or it fails on a
+      # missing env var. These are placeholders: `src/lib/supabase.ts` treats a
+      # placeholder as "no backend" and the app builds in local-only mode.
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key

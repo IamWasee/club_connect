@@ -1,36 +1,74 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
+import { ProfileDialog } from "@/components/Dialogs";
+import { PersonCard } from "@/components/PersonCard";
+import { ProfileFields, checkProfile } from "@/components/ProfileFields";
+import type { ProfileDraft, Touched } from "@/components/ProfileFields";
 import {
   Badge,
   Button,
   Card,
-  Field,
   PageHead,
-  TextInput,
 } from "@/components/ui";
 import { useActions, useDemo } from "@/demo/store";
-import { ROLE_LABELS, clubsOf, pendingInvites } from "@/demo/selectors";
+import { ROLE_LABELS, clubsOf, pendingInvites, romanClass } from "@/demo/selectors";
 import { AVATAR_HUES, avatarFor } from "@/demo/initial";
 import { AccountSwitcher } from "@/components/Sidebar";
-
-const NAME_MIN = 2;
-const NAME_MAX = 32;
+import { BugReport } from "@/components/BugReport";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 export default function ProfilePage() {
   const { state, me } = useDemo();
   const { updateProfile, respondToInvite } = useActions();
 
-  const [name, setName] = useState(me.displayName);
+  // One draft for the four student details, checked by the same code the
+  // first-run form uses — editing here cannot get past a rule that setup
+  // enforced.
+  const asDraft = (): ProfileDraft => ({
+    name: me.displayName,
+    grade: me.grade === undefined ? "" : String(me.grade),
+    section: me.section ?? "",
+    phone: me.phone ?? "",
+  });
+
+  const [draft, setDraft] = useState<ProfileDraft>(asDraft);
+  const [touched, setTouched] = useState<Touched>({});
   const [pfp, setPfp] = useState(me.pfpUrl);
+  const [editingCard, setEditingCard] = useState(false);
+
+  // The card editor can change the name and photo too; when it does, follow it
+  // here so this form does not offer to "save" the old values back.
+  useEffect(() => {
+    setDraft((d) => ({ ...d, name: me.displayName }));
+    setPfp(me.pfpUrl);
+  }, [me.displayName, me.pfpUrl]);
 
   const invites = pendingInvites(state, me.id);
   const clubs = clubsOf(state, me.id);
-  const valid = name.trim().length >= NAME_MIN && name.trim().length <= NAME_MAX;
-  const dirty = name !== me.displayName || pfp !== me.pfpUrl;
+  const checks = checkProfile(draft);
+  const saved = asDraft();
+  const dirty =
+    draft.name !== saved.name ||
+    draft.grade !== saved.grade ||
+    draft.section !== saved.section ||
+    draft.phone !== saved.phone ||
+    pfp !== me.pfpUrl;
+
+  function save() {
+    if (!checks.name.ok || !checks.grade.ok || !checks.section.ok || !checks.phone.ok) return;
+    updateProfile({
+      displayName: checks.name.value,
+      grade: checks.grade.value,
+      section: checks.section.value,
+      phone: checks.phone.value,
+      pfpUrl: pfp,
+      profileCompleted: true,
+    });
+  }
 
   return (
     <>
@@ -70,26 +108,28 @@ export default function ProfilePage() {
 
       <Card className="space-y-5">
         <div className="flex items-center gap-4">
-          <Avatar identity={{ displayName: name || "?", pfpUrl: pfp }} size="xl" />
+          <Avatar identity={{ displayName: draft.name || "?", pfpUrl: pfp }} size="xl" />
           <div>
-            <p className="font-medium">{name || "Unnamed"}</p>
-            <p className="mt-1 text-xs text-subtle">{ROLE_LABELS[me.role]}</p>
+            <p className="font-medium">{draft.name || "Unnamed"}</p>
+            <p className="mt-1 text-xs text-subtle">
+              {ROLE_LABELS[me.role]}
+              {romanClass(me) ? ` · Class ${romanClass(me)}` : ""}
+            </p>
           </div>
         </div>
 
-        <Field label="Display name" hint={`${NAME_MIN}-${NAME_MAX} characters.`}>
-          <TextInput
-            value={name}
-            maxLength={NAME_MAX}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </Field>
+        <ProfileFields
+          draft={draft}
+          onChange={setDraft}
+          touched={touched}
+          onBlur={(field) => setTouched((t) => ({ ...t, [field]: true }))}
+        />
 
         <div>
           <span className="mb-2 block text-sm font-medium">Picture</span>
           <div className="flex flex-wrap gap-2">
             {AVATAR_HUES.map((hue) => {
-              const url = avatarFor(name || "?", hue);
+              const url = avatarFor(draft.name || "?", hue);
               return (
                 <button
                   key={hue}
@@ -100,7 +140,7 @@ export default function ProfilePage() {
                     pfp === url ? "ring-2 ring-ink ring-offset-2 ring-offset-[var(--color-surface)]" : ""
                   }`}
                 >
-                  <Avatar identity={{ displayName: name || "?", pfpUrl: url }} size="sm" />
+                  <Avatar identity={{ displayName: draft.name || "?", pfpUrl: url }} size="sm" />
                 </button>
               );
             })}
@@ -112,32 +152,65 @@ export default function ProfilePage() {
             <Button
               variant="ghost"
               onClick={() => {
-                setName(me.displayName);
+                setDraft(asDraft());
+                setTouched({});
                 setPfp(me.pfpUrl);
               }}
             >
               Cancel
             </Button>
           ) : null}
-          <Button
-            disabled={!valid || !dirty}
-            onClick={() => updateProfile({ displayName: name.trim(), pfpUrl: pfp })}
-          >
+          <Button disabled={!checks.valid || !dirty} onClick={save}>
             {dirty ? "Save profile" : "Saved"}
           </Button>
         </div>
       </Card>
 
-      <Card className="mt-4 md:hidden">
-        <p className="mb-3 text-xs font-semibold text-subtle">Demo accounts</p>
-        <AccountSwitcher compact />
+      <Card className="mt-4">
+        <div className="flex flex-wrap items-start gap-6">
+          <div className="min-w-0 flex-1 basis-56">
+            <p className="text-sm font-semibold">Your card</p>
+            <p className="mt-1 text-sm text-subtle">
+              How you appear on club rosters and the council page: your photo, pronouns, a colour,
+              your interests, a short description and where to find you.
+            </p>
+            <Button className="mt-4" onClick={() => setEditingCard(true)}>
+              Edit your card
+            </Button>
+          </div>
+          <div className="w-full max-w-[15rem] shrink-0">
+            <PersonCard person={me} />
+          </div>
+        </div>
       </Card>
+
+      <ProfileDialog open={editingCard} person={me} onClose={() => setEditingCard(false)} />
+
+      {/* On phones the rail is gone, so signing out and reporting a bug live here. */}
+      <div className="mt-4 space-y-3 md:hidden">
+        {me.role === "admin" || me.role === "school_admin" ? (
+          <Link
+            href="/admin"
+            className="flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left text-sm transition-colors duration-[var(--dur-1)] hover:bg-surface-hi"
+          >
+            <span className="flex-1 font-medium">Admin console</span>
+            <span className="text-xs text-subtle">People, approvals, bug reports</span>
+          </Link>
+        ) : null}
+        <ThemeToggle variant="row" />
+        <BugReport variant="row" />
+        <AccountSwitcher />
+      </div>
 
       <Card className="mt-4">
         <p className="mb-3 text-xs font-semibold text-subtle">Your clubs</p>
         {clubs.length === 0 ? (
           <p className="text-sm text-subtle">
-            You&apos;re not in any clubs yet. Officers invite members by school email.
+            You&apos;re not in any clubs yet. Open one from{" "}
+            <Link href="/clubs" className="text-brand underline underline-offset-4">
+              Clubs
+            </Link>{" "}
+            and ask to join — its president or VP lets you in.
           </p>
         ) : (
           <ul className="flex flex-wrap gap-2">

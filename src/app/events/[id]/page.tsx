@@ -9,7 +9,8 @@ import { Badge, Button, Card, EmptyState, relativeDay } from "@/components/ui";
 import { eventEnd, rangeLabel } from "@/demo/calendar";
 import { ConfirmDialog } from "@/components/Dialogs";
 import { useActions, useDemo } from "@/demo/store";
-import { canSeeSignups, isSignedUp, signupsFor, userById } from "@/demo/selectors";
+import { canDelete, canSeeSignups, isSignedUp, signupsFor, userById } from "@/demo/selectors";
+import { ClassTag } from "@/components/ClassTag";
 
 export default function EventDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -89,7 +90,7 @@ export default function EventDetailPage() {
           {isPast ? "This event has ended" : going ? "You're going ✓ - cancel" : "Sign up"}
         </Button>
 
-        {event.createdBy === me.id || me.role === "admin" ? (
+        {canDelete(me) ? (
           <Button
             variant="danger"
             onClick={() => setConfirming(true)}
@@ -124,7 +125,10 @@ export default function EventDetailPage() {
             {attendees.map((person) => (
               <li key={person.id} className="flex items-center gap-2.5">
                 <Avatar identity={person} size="sm" />
-                <span className="truncate text-sm">{person.displayName}</span>
+                <span className="flex min-w-0 items-baseline text-sm">
+                  <span className="truncate">{person.displayName}</span>
+                  <ClassTag user={person} />
+                </span>
               </li>
             ))}
           </ul>

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/ui";
+import { uploadImage } from "@/lib/db";
 
 /** Stored as a data URL, so it has to stay small enough for localStorage. */
 const MAX_EDGE = 320;
@@ -11,7 +12,7 @@ const QUALITY = 0.82;
 const MAX_INPUT_BYTES = 8 * 1024 * 1024;
 
 /**
- * Downscale and re-encode in the browser before storing.
+ * Downscale and re-encode in the browser before uploading to Storage.
  *
  * A phone photo is several megabytes; a data URL of that size blows the
  * localStorage quota and takes the whole demo down with it. Cropping to a
@@ -81,7 +82,7 @@ export function PhotoUpload({
 
     setBusy(true);
     try {
-      onChange(await toSquareDataUrl(file));
+      onChange(await uploadImage(await toSquareDataUrl(file), "avatars"));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not use that image.");
     } finally {

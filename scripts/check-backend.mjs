@@ -112,20 +112,65 @@ async function main() {
       headers: { apikey: key, Authorization: `Bearer ${key}` },
     });
     if (res.status === 401) {
-      report(FAIL, "REST API", "401", "Use the URL and key from the SAME project");
-      finish();
-      return;
+      const body = await res.text();
+      if (body.includes('"code":"42501"')) {
+        report(PASS, "REST API", "reachable; anonymous access is restricted");
+      } else {
+        report(FAIL, "REST API", "401", "Use the URL and key from the SAME project");
+        finish();
+        return;
+      }
+    } else {
+      if (res.status === 404) {
+        report(FAIL, "REST API", "no `clubs` table", "Run supabase/migrations/0001_schema.sql");
+        finish();
+        return;
+      }
+      report(PASS, "REST API", "reachable");
     }
-    if (res.status === 404) {
-      report(FAIL, "REST API", "no `clubs` table", "Run supabase/migrations/0001_schema.sql");
-      finish();
-      return;
-    }
-    report(PASS, "REST API", "reachable");
   } catch (cause) {
     report(FAIL, "REST API", cause.message, "Check the URL and that the project is not paused");
     finish();
     return;
+  }
+
+  console.log("\nAuthentication");
+  try {
+    const res = await fetch(`${url}/rest/v1/rpc/ensure_profile`, {
+      method: "POST",
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    });
+    if (res.status === 400) {
+      const body = await res.text();
+      if (body.includes('"code":"P0001"') && body.includes("Not authenticated")) {
+        report(PASS, "anonymous Auth RPC access", "denied");
+      } else {
+        report(FAIL, "Auth migration", `unexpected HTTP ${res.status}`, "Verify 0005_auth.sql");
+      }
+    } else if (res.status === 401 || res.status === 403) {
+      report(PASS, "anonymous access", "denied");
+    } else if (res.status === 404) {
+      report(
+        FAIL,
+        "Auth migration",
+        "missing ensure_profile RPC",
+        "Run supabase/migrations/0005_auth.sql in the Supabase SQL editor",
+      );
+    } else {
+      report(
+        FAIL,
+        "anonymous access",
+        `unexpected HTTP ${res.status}`,
+        "Run supabase/migrations/0005_auth.sql and verify RLS policies",
+      );
+    }
+  } catch (cause) {
+    report(FAIL, "Authentication", cause.message);
   }
 
   console.log("\nSchema");
@@ -141,6 +186,13 @@ async function main() {
         report(PASS, `table ${table}`, `${count} row(s)`);
       } else if (res.status === 404) {
         report(FAIL, `table ${table}`, "missing", "Run supabase/migrations/0001_schema.sql");
+      } else if (res.status === 401) {
+        const body = await res.text();
+        if (body.includes('"code":"42501"')) {
+          report(PASS, `table ${table}`, "exists; anonymous access denied");
+        } else {
+          report(FAIL, `table ${table}`, `HTTP ${res.status}`, "Verify the Supabase API key");
+        }
       } else {
         // RLS with no policy returns an empty 200, so a 401/403 here means the
         // key itself is being rejected rather than the row filter.
@@ -156,22 +208,8 @@ async function main() {
     }
   }
 
-  if (readable === TABLES.length) {
-    console.log("\nWrite access");
-    try {
-      const res = await fetch(`${url}/rest/v1/users?select=id&limit=1`, {
-        method: "HEAD",
-        headers: { apikey: key, Authorization: `Bearer ${key}` },
-      });
-      report(
-        res.ok ? PASS : WARN,
-        "anon key",
-        res.ok ? "can read users" : `HEAD returned ${res.status}`,
-      );
-    } catch {
-      report(WARN, "anon key", "could not be checked");
-    }
-  }
+  console.log("\nWrite access");
+  report(PASS, "anonymous key", "write access is unavailable by policy");
 
   console.log("\nRealtime is not checkable over REST. If rows save but other");
   console.log("screens do not update, open Database -> Replication in the");

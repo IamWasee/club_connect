@@ -12,9 +12,9 @@ import { membership, roster, rosterSize } from "@/demo/selectors";
 import { CLUB_COLORS } from "@/demo/initial";
 import type { ClubPattern } from "@/demo/types";
 
-/** Admin and Council keep the club list; a club's own officers run it after that. */
+/** Creating and deleting a club is administrative. Matches migration 0020. */
 function canCreateClubs(role: string): boolean {
-  return role === "admin" || role === "council";
+  return role === "admin" || role === "school_admin";
 }
 
 export default function ClubsPage() {
@@ -25,9 +25,9 @@ export default function ClubsPage() {
   return (
     <>
       <PageHead
-        label="Six of them"
+        label={`${state.clubs.length} ${state.clubs.length === 1 ? "club" : "clubs"}`}
         title="Clubs"
-        lede="Each club runs its own feed. Officers invite new members by school email."
+        lede="Each club runs its own feed. Ask to join one and its president or VP lets you in."
         action={
           mayCreate && !creating ? (
             <Button onClick={() => setCreating(true)}>New club</Button>
@@ -42,7 +42,7 @@ export default function ClubsPage() {
           No clubs yet.
           {mayCreate
             ? " Create the first one - you'll pick its president, and they take it from there."
-            : " Admin and Student Council add clubs."}
+            : " The school's admins add clubs."}
         </EmptyState>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
@@ -50,6 +50,8 @@ export default function ClubsPage() {
             const people = roster(state, club);
             const size = rosterSize(people);
             const mine = membership(state, club.id, me.id);
+            // Only the people who can answer requests see how many are waiting.
+            const leads = club.presidentId === me.id || club.vpId === me.id;
 
             return (
               <Link key={club.id} href={`/clubs/${club.slug}`} className="group block focus:outline-none">
@@ -67,8 +69,12 @@ export default function ClubsPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
                           <h2 className="min-w-0 truncate font-display text-xl">{club.name}</h2>
-                          {mine?.status === "invited" ? (
+                          {leads && people.requests.length > 0 ? (
+                            <Badge>{people.requests.length} asking to join</Badge>
+                          ) : mine?.status === "invited" ? (
                             <Badge>Invited</Badge>
+                          ) : mine?.status === "requested" ? (
+                            <Badge tone="muted">Requested</Badge>
                           ) : mine?.status === "accepted" ? (
                             <Badge tone="muted">Member</Badge>
                           ) : null}
@@ -244,7 +250,7 @@ function ClubForm({ onDone }: { onDone: () => void }) {
           </p>
           <div className="mt-3 overflow-hidden rounded-xl border border-line">
             <ClubArtSwatch
-              club={{ pattern: form.pattern, themeColor: form.themeColor }}
+              club={{ slug: "", pattern: form.pattern, themeColor: form.themeColor }}
               className="aspect-[16/9] w-full"
             />
           </div>

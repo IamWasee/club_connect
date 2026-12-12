@@ -15,8 +15,19 @@ import {
 /**
  * Create-event panel. Opens prefilled from wherever it was launched — clicking
  * an hour in the week grid starts the event at that hour, the way Google does.
+ *
+ * `clubId` is set when a club schedules something of its own; the event then
+ * shows on the club's page as well as the school calendar.
  */
-export function EventForm({ startAt, onDone }: { startAt: Date; onDone: () => void }) {
+export function EventForm({
+  startAt,
+  onDone,
+  clubId = null,
+}: {
+  startAt: Date;
+  onDone: () => void;
+  clubId?: string | null;
+}) {
   const { createEvent } = useActions();
 
   const [allDay, setAllDay] = useState(false);
@@ -52,6 +63,7 @@ export function EventForm({ startAt, onDone }: { startAt: Date; onDone: () => vo
       // block: fall back to an hour.
       endDate: (end > start ? end : new Date(start.getTime() + 3_600_000)).toISOString(),
       imageUrl: null,
+      clubId,
     });
     onDone();
   }

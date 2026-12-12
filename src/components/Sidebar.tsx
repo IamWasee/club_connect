@@ -4,297 +4,255 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
-  BuildingsIcon,
+  AddressBookIcon,
   CalendarBlankIcon,
-  CaretUpDownIcon,
-  ChatCircleTextIcon,
-  IdentificationBadgeIcon,
+  CertificateIcon,
+  LockSimpleIcon,
+  MegaphoneSimpleIcon,
+  ShieldCheckIcon,
   UsersThreeIcon,
 } from "@phosphor-icons/react";
 
 import { Avatar } from "@/components/Avatar";
-import { AccountFields, EMPTY_ACCOUNT, isValidAccount } from "@/components/AccountFields";
-import type { AccountDraft } from "@/components/AccountFields";
-import { ClubMark } from "@/components/ClubArt";
-import { ConfirmDialog, DeleteAccountDialog } from "@/components/Dialogs";
-import { Overlay } from "@/components/Motion";
-import { Button, Card } from "@/components/ui";
 import { useActions, useDemo } from "@/demo/store";
-import { ROLE_LABELS, canSeeDirectory, pendingInvites } from "@/demo/selectors";
-import { avatarFor } from "@/demo/initial";
-import type { User } from "@/demo/types";
+import { canSeeDirectory, pendingInvites, ROLE_LABELS } from "@/demo/selectors";
+import type { Role, User } from "@/demo/types";
+import { getSupabase } from "@/lib/supabase";
+import { BugReport } from "@/components/BugReport";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 /**
  * The right rail.
  *
- * Navigation lives in the margin rather than across the top: a top bar spends
- * the most valuable strip of the page on five links and an avatar, and it made
- * the app read like a school portal. It floats as a rounded card rather than a
- * full-height panel, so the page reads as one surface with the nav resting on
- * it instead of two columns bolted together.
+ * From `md` up: a floating rounded card on the RIGHT, vertically centred.
+ * There is no top bar on any screen at any width. Icon-only at 72px — the
+ * destination names live in tooltips and in screen-reader text, which is what
+ * lets the rail sit in the margin instead of eating a column of the page.
  *
- * Vertically centred on the viewport, so it sits at thumb/eye level rather
- * than anchored to a corner.
- *
- * Desktop only. Below `md` the bottom tab bar takes over.
+ * Restricted destinations are shown with a lock rather than hidden: the
+ * permission model is legible, and a student can see that the directory exists
+ * and is not for them.
  */
-const NAV = [
-  { href: "/", label: "Forum", Icon: ChatCircleTextIcon },
+const DESTINATIONS = [
+  { href: "/", label: "The Board", Icon: MegaphoneSimpleIcon },
+  { href: "/clubs", label: "Clubs", Icon: UsersThreeIcon },
   { href: "/events", label: "Events", Icon: CalendarBlankIcon },
-  { href: "/clubs", label: "Clubs", Icon: BuildingsIcon },
-  { href: "/council", label: "Council", Icon: UsersThreeIcon },
+  { href: "/council", label: "Council", Icon: CertificateIcon },
+  { href: "/directory", label: "Directory", Icon: AddressBookIcon, council: true },
 ] as const;
 
 export function Sidebar() {
   const { state, me } = useDemo();
   const pathname = usePathname();
   const invites = pendingInvites(state, me.id).length;
-
-  const items = canSeeDirectory(state, me)
-    ? [...NAV, { href: "/directory", label: "Students", Icon: IdentificationBadgeIcon }]
-    : NAV;
+  const maySeeDirectory = canSeeDirectory(state, me);
+  const adminWaiting =
+    state.posts.filter((p) => p.status === "pending").length +
+    state.clubMembers.filter((m) => m.status === "requested").length;
 
   return (
-    <aside className="fixed right-4 top-1/2 z-30 hidden max-h-[calc(100dvh-2rem)] w-60 -translate-y-1/2 flex-col overflow-y-auto overscroll-contain rounded-3xl border border-line bg-surface/80 p-3 shadow-[0_1px_2px_rgba(20,40,30,0.04),0_18px_44px_-24px_rgba(20,40,30,0.30)] backdrop-blur-md md:flex lg:w-64">
-      <Link
-        href="/profile"
-        className={`mb-4 flex items-center gap-3 rounded-2xl px-2 py-2 transition-colors hover:bg-brand-soft ${
-          pathname === "/profile" ? "bg-brand-soft" : ""
-        }`}
+    <>
+      {me.role === "admin" ? <PermissionsBubble users={state.users} /> : null}
+      <nav
+        aria-label="Sections"
+        className="fixed right-4 top-1/2 z-60 hidden w-[var(--nav-rail-w)] -translate-y-1/2 justify-items-center gap-2 rounded-xl border border-line bg-surface/[0.78] p-2.5 shadow-e2 backdrop-blur-chrome md:grid"
       >
-        <span className="relative">
-          <Avatar identity={me} size="md" />
+      {DESTINATIONS.map(({ href, label, Icon, ...rest }) => {
+        const locked = "council" in rest && !maySeeDirectory;
+        const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+
+        const body = (
+          <>
+            <Icon size={22} weight={active ? "fill" : "regular"} aria-hidden="true" />
+            {locked ? (
+              <LockSimpleIcon
+                size={10}
+                weight="fill"
+                aria-hidden="true"
+                className="absolute bottom-1.5 right-1.5"
+              />
+            ) : null}
+            <span className="sr-only">
+              {label}
+              {locked ? " (council only)" : ""}
+            </span>
+          </>
+        );
+
+        const shape = `group relative grid h-11 w-11 place-items-center rounded-sm transition-colors duration-[var(--dur-1)] ease-[var(--ease-standard)] ${
+          active
+            ? "bg-brand-soft text-brand"
+            : locked
+              ? "text-subtle/60"
+              : "text-subtle hover:bg-surface-hi hover:text-ink"
+        }`;
+
+        return (
+          <RailTip key={href} label={locked ? `${label} — council only` : label}>
+            {locked ? (
+              <span aria-disabled="true" className={shape}>
+                {body}
+              </span>
+            ) : (
+              <Link href={href} aria-current={active ? "page" : undefined} className={shape}>
+                {body}
+              </Link>
+            )}
+          </RailTip>
+        );
+      })}
+
+      {me.role === "admin" || me.role === "school_admin" ? (
+        <RailTip label="Admin console">
+          <Link
+            href="/admin"
+            aria-current={pathname.startsWith("/admin") ? "page" : undefined}
+            className={`relative grid h-11 w-11 place-items-center rounded-sm transition-colors duration-[var(--dur-1)] ${
+              pathname.startsWith("/admin")
+                ? "bg-brand-soft text-brand"
+                : "text-subtle hover:bg-surface-hi hover:text-ink"
+            }`}
+          >
+            <ShieldCheckIcon
+              size={22}
+              weight={pathname.startsWith("/admin") ? "fill" : "regular"}
+              aria-hidden="true"
+            />
+            {adminWaiting > 0 ? (
+              <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 font-mono text-[10px] font-semibold text-on-brand">
+                {adminWaiting}
+              </span>
+            ) : null}
+            <span className="sr-only">Admin console</span>
+          </Link>
+        </RailTip>
+      ) : null}
+
+      <span aria-hidden="true" className="my-0.5 h-px w-3/5 bg-line" />
+
+      <RailTip label="Your profile">
+        <Link
+          href="/profile"
+          aria-current={pathname === "/profile" ? "page" : undefined}
+          className={`relative grid h-11 w-11 place-items-center rounded-sm transition-colors duration-[var(--dur-1)] ${
+            pathname === "/profile" ? "bg-brand-soft" : "hover:bg-surface-hi"
+          }`}
+        >
+          <Avatar identity={me} size="sm" />
           {invites > 0 ? (
-            <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold text-on-brand">
+            <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 font-mono text-[10px] font-semibold text-on-brand">
               {invites}
             </span>
           ) : null}
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-medium">{me.displayName}</span>
-          <span className="block truncate text-[11px] text-subtle">{ROLE_LABELS[me.role]}</span>
-        </span>
-      </Link>
+          <span className="sr-only">Your profile</span>
+        </Link>
+      </RailTip>
 
-      <nav aria-label="Main" className="flex-1">
-        <ul className="space-y-0.5">
-          {items.map(({ href, label, Icon }) => {
-            const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
-            return (
-              <li key={href}>
-                <Link
-                  href={href}
-                  aria-current={active ? "page" : undefined}
-                  className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-                    active ? "bg-ink text-paper" : "text-subtle hover:bg-brand-soft hover:text-ink"
-                  }`}
-                >
-                  <Icon size={20} weight={active ? "fill" : "regular"} aria-hidden="true" />
-                  {label}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+      <RailTip label="Appearance">
+        <ThemeToggle variant="rail" />
+      </RailTip>
 
-        {state.clubs.length > 0 ? (
-          <>
-            <p className="mb-2 mt-6 px-3 text-[10px] font-medium uppercase tracking-[0.16em] text-subtle">
-              Your school
-            </p>
-            <ul className="space-y-0.5">
-              {state.clubs.map((club) => (
-                <li key={club.id}>
-                  <Link
-                    href={`/clubs/${club.slug}`}
-                    className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-colors ${
-                      pathname === `/clubs/${club.slug}`
-                        ? "bg-brand-soft text-ink"
-                        : "text-subtle hover:bg-brand-soft hover:text-ink"
-                    }`}
-                  >
-                    <ClubMark club={club} size="sm" />
-                    <span className="min-w-0 flex-1 truncate">{club.name}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : null}
+      <RailTip label="Report a bug">
+        <BugReport variant="rail" />
+      </RailTip>
+
+      <AccountSwitcher compact />
       </nav>
-
-      <AccountSwitcher />
-    </aside>
+    </>
   );
 }
 
-/**
- * Stands in for logging in as different people. Auth comes later; for a demo,
- * being able to add accounts and jump between them is the whole point, since it
- * is how the permission rules get shown at all.
- */
-export function AccountSwitcher({ compact = false }: { compact?: boolean }) {
-  const { state, me } = useDemo();
-  const { switchUser, reset } = useActions();
+function PermissionsBubble({ users }: { users: User[] }) {
+  const { setRole } = useActions();
   const [open, setOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [resetting, setResetting] = useState(false);
-  const [deleting, setDeleting] = useState<User | null>(null);
+  const selectableRoles: Role[] = ["student", "council", "school_admin"];
 
   return (
-    <div className={compact ? "" : "mt-4 border-t border-line pt-3"}>
+    <div className="fixed right-4 top-4 z-60">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-subtle transition-colors hover:bg-brand-soft hover:text-ink"
+        aria-label="Manage permissions"
+        className="flex items-center gap-2 rounded-full border border-line bg-surface/[0.9] px-3 py-2 text-xs font-semibold text-ink shadow-e2 backdrop-blur-chrome transition-colors hover:bg-surface-hi"
       >
-        <CaretUpDownIcon size={14} aria-hidden="true" />
-        Viewing as <span className="truncate text-ink">{me.displayName.split(" ")[0]}</span>
+        <ShieldCheckIcon size={16} aria-hidden="true" />
+        Permissions
       </button>
-
       {open ? (
-        <div className="mt-2 overflow-hidden rounded-xl border border-line bg-surface">
-          <ul className="max-h-56 overflow-y-auto py-1">
-            {state.users.map((user) => (
-              <li key={user.id} className="flex items-center">
-                <button
-                  type="button"
-                  onClick={() => {
-                    switchUser(user.id);
-                    setOpen(false);
-                  }}
-                  className={`flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-brand-soft ${
-                    user.id === me.id ? "bg-brand-soft" : ""
-                  }`}
-                >
-                  <Avatar identity={user} size="xs" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm">{user.displayName}</span>
-                    <span className="block truncate text-[11px] text-subtle">
-                      {ROLE_LABELS[user.role]}
-                    </span>
-                  </span>
-                </button>
-                {state.users.length > 1 ? (
-                  <button
-                    type="button"
-                    aria-label={`Delete ${user.displayName}`}
-                    onClick={() => {
-                      setDeleting(user);
-                      setOpen(false);
-                    }}
-                    className="mr-2 shrink-0 rounded-full px-2 py-1 text-[11px] text-subtle transition-colors hover:bg-down-soft hover:text-down"
+        <div className="absolute right-0 mt-2 w-80 rounded-xl border border-line bg-surface p-4 shadow-e2">
+          <div className="mb-3">
+            <h2 className="font-display text-lg">Manage permissions</h2>
+            <p className="mt-1 text-xs text-subtle">
+              Admin is database-only. Assign the other roles here.
+            </p>
+          </div>
+          <div className="max-h-[min(60vh,28rem)] space-y-3 overflow-y-auto">
+            {users.map((user) => (
+              <div key={user.id} className="flex items-center gap-3">
+                <Avatar identity={user} size="xs" />
+                <span className="min-w-0 flex-1 truncate text-sm">{user.displayName}</span>
+                {user.role === "admin" ? (
+                  <span className="text-xs font-medium text-subtle">Admin</span>
+                ) : (
+                  <select
+                    value={user.role}
+                    aria-label={`Role for ${user.displayName}`}
+                    onChange={(event) => setRole(user.id, event.target.value as Role)}
+                    className="max-w-36 rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
                   >
-                    Delete
-                  </button>
-                ) : null}
-              </li>
+                    {selectableRoles.map((role) => (
+                      <option key={role} value={role}>
+                        {ROLE_LABELS[role]}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
             ))}
-          </ul>
-
-          <div className="border-t border-line p-2">
-            <button
-              type="button"
-              onClick={() => {
-                setAdding(true);
-                setOpen(false);
-              }}
-              className="w-full rounded-lg px-3 py-2 text-left text-xs font-medium text-brand transition-colors hover:bg-brand-soft"
-            >
-              + Add an account
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setResetting(true);
-                setOpen(false);
-              }}
-              className="w-full rounded-lg px-3 py-2 text-left text-xs text-subtle transition-colors hover:bg-down-soft hover:text-down"
-            >
-              Start over - erase everything
-            </button>
           </div>
         </div>
       ) : null}
-
-      {adding ? <AddAccountDialog onClose={() => setAdding(false)} /> : null}
-
-      {deleting ? (
-        <DeleteAccountDialog open person={deleting} onClose={() => setDeleting(null)} />
-      ) : null}
-
-      <ConfirmDialog
-        open={resetting}
-        title="Start over?"
-        body="Every account, post, event, club roster and council seat goes. The six clubs come back empty, and you are returned to the first-run screen."
-        confirmLabel="Erase everything"
-        typeToConfirm="ERASE"
-        onConfirm={reset}
-        onClose={() => setResetting(false)}
-      />
     </div>
   );
 }
 
-function AddAccountDialog({ onClose }: { onClose: () => void }) {
-  const { createAccount } = useActions();
-  const [draft, setDraft] = useState<AccountDraft>(EMPTY_ACCOUNT);
-  const [signIn, setSignIn] = useState(true);
+/** Hover/focus label for an icon-only target. Left side, so it never leaves the viewport. */
+function RailTip({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <span className="group relative grid place-items-center">
+      {children}
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute right-full top-1/2 mr-2 -translate-y-1/2 whitespace-nowrap rounded-xs border border-line bg-surface px-2 py-1 text-xs text-ink opacity-0 shadow-e2 transition-opacity duration-[var(--dur-2)] group-hover:opacity-100 group-focus-within:opacity-100"
+      >
+        {label}
+      </span>
+    </span>
+  );
+}
 
-  const ready = isValidAccount(draft);
-
-  function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (!ready) return;
-    createAccount(
-      {
-        ...draft,
-        displayName: draft.displayName.trim(),
-        email: draft.email.trim().toLowerCase(),
-        pfpUrl: draft.pfpUrl ?? avatarFor(draft.displayName.trim(), 200),
-      },
-      signIn,
-    );
-    onClose();
-  }
+export function AccountSwitcher({ compact = false }: { compact?: boolean }) {
+  const { me } = useDemo();
 
   return (
-    <Overlay open onClose={onClose} labelledBy="add-account-heading">
-      <Card className="relative max-h-[82vh] w-full overflow-y-auto overscroll-contain">
-        <form onSubmit={submit} className="space-y-6">
-          <div>
-            <h2 id="add-account-heading" className="font-display text-2xl">
-              Add an account
-            </h2>
-            <p className="mt-1 text-xs text-subtle">
-              Stands in for a student signing in with their school Google account.
-            </p>
-          </div>
-
-          <AccountFields draft={draft} onChange={setDraft} />
-
-          <label className="flex items-center gap-2 text-sm text-subtle">
-            <input
-              type="checkbox"
-              checked={signIn}
-              onChange={(e) => setSignIn(e.target.checked)}
-              className="h-4 w-4 accent-[var(--color-brand)]"
-            />
-            Switch to this account now
-          </label>
-
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!ready}>
-              Add account
-            </Button>
-          </div>
-        </form>
-      </Card>
-    </Overlay>
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => void getSupabase()?.auth.signOut()}
+        aria-label={`Sign out ${me.displayName}`}
+        className={`flex items-center gap-2 rounded-sm text-xs font-medium text-subtle transition-colors duration-[var(--dur-1)] hover:bg-surface-hi hover:text-ink ${
+          compact ? "h-8 w-11 justify-center" : "w-full px-3 py-2"
+        }`}
+      >
+        <span aria-hidden="true">↪</span>
+        {compact ? null : (
+          <>
+            Sign out <span className="truncate text-ink">{me.displayName.split(" ")[0]}</span>
+          </>
+        )}
+      </button>
+    </div>
   );
 }
 

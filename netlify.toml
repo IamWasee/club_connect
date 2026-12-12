@@ -1,0 +1,31 @@
+# Netlify build settings for ClubConnect.
+#
+# Netlify detects Next.js and installs its own Next runtime, so there is no
+# plugin block here: pinning one would fight the runtime Netlify already ships
+# for this framework. What this file does set is the things detection cannot
+# guess — the Node version the build runs on, and the security headers.
+#
+# The two Supabase variables are NOT here. `NEXT_PUBLIC_*` values are compiled
+# into the browser bundle at build time, so Netlify needs them set in the site's
+# own environment (Site configuration -> Environment variables) before the
+# first build. They must never be committed: this repository is public.
+
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  # Next 16 needs >= 20.9. 22 is Netlify's current LTS.
+  NODE_VERSION = "22"
+
+# Deploy Previews and branch builds share one Supabase project, so a preview
+# writes to the same school as production. Fine for a demo; worth splitting
+# into a second Supabase project before real students are on it.
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Frame-Options = "DENY"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"

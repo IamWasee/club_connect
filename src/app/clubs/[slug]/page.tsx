@@ -1,20 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Avatar, PersonRow } from "@/components/Avatar";
 import { ClubBackdrop } from "@/components/ClubBackdrop";
+import { ClassTag } from "@/components/ClassTag";
+import { ClubActivity } from "@/components/ClubActivity";
+import { ClubArtworkFields } from "@/components/ClubArtworkFields";
+import { ClubEvents } from "@/components/ClubEvents";
 import { ClubMasthead, ClubTabs } from "@/components/ClubMasthead";
+import { ClubOverview, ClubPrompts } from "@/components/ClubOverview";
+import { ClubResources } from "@/components/ClubResources";
+import { FeedFilters } from "@/components/FeedFilters";
 import { InviteTool } from "@/components/InviteTool";
 import { PostCard } from "@/components/PostCard";
 import { PostComposer } from "@/components/PostComposer";
 import { ReviewQueue } from "@/components/ReviewQueue";
-import { Button, Card, EmptyState, Field, TextArea } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, Field, TextArea } from "@/components/ui";
 import { useActions, useDemo } from "@/demo/store";
 import {
   awaitingReview,
+  canDelete,
   canSubmitToClub,
   clubBySlug,
   feed,
@@ -24,21 +32,34 @@ import {
   roster,
   rosterSize,
 } from "@/demo/selectors";
-import { CLUB_COLORS } from "@/demo/initial";
+import { filterCounts, filterFeed, upcoming } from "@/demo/board";
+import type { FeedFilter } from "@/demo/board";
+import { CLUB_COLORS, accentFor } from "@/demo/initial";
 import { Reveal, Swap } from "@/components/Motion";
 import { PersonCard } from "@/components/PersonCard";
-import { ProfileDialog } from "@/components/Dialogs";
+import { ConfirmDialog, ProfileDialog } from "@/components/Dialogs";
 import type { Club } from "@/demo/types";
 
-const TABS = ["feed", "review", "members", "about"] as const;
+const TABS = [
+  "overview",
+  "discussions",
+  "review",
+  "events",
+  "members",
+  "resources",
+  "about",
+] as const;
 type Tab = (typeof TABS)[number];
 
 export default function ClubPage() {
   const { slug } = useParams<{ slug: string }>();
   const { state, me } = useDemo();
-  const { respondToInvite, leaveClub } = useActions();
-  const [tab, setTab] = useState<Tab>("feed");
+  const { respondToInvite, leaveClub, requestToJoin, answerJoinRequest } = useActions();
+  const { loadMorePosts } = useDemo();
+  const [tab, setTab] = useState<Tab>("overview");
+  const [filter, setFilter] = useState<FeedFilter>("all");
   const [editing, setEditing] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   const club = clubBySlug(state, slug);
   if (!club) {
@@ -61,6 +82,13 @@ export default function ClubPage() {
   const canSubmit = canSubmitToClub(state, club, me);
   const inClub = isClubMember(state, club, me) || officer;
   const waiting = inClub ? awaitingReview(state, club, me) : 0;
+  const events = upcoming(state, 99, club.id).length;
+  const shelfSize = state.clubResources.filter((r) => r.clubId === club.id).length;
+  const shown = filterFeed(posts, filter);
+  // Discussions and Resources are for members (enforced by RLS in 0024). If
+  // someone leaves while on one of those tabs, fall back to the Overview.
+  const membersOnly: Tab[] = ["discussions", "resources", "review"];
+  const view: Tab = !inClub && membersOnly.includes(tab) ? "overview" : tab;
 
   return (
     <>
@@ -73,23 +101,32 @@ export default function ClubPage() {
 
       <ClubMasthead
         club={club}
-        president={people.president}
+        people={people}
+        roster={[people.president, people.vp, ...people.members].filter(
+          (person): person is NonNullable<typeof person> => person !== null,
+        )}
         memberCount={size}
-        officerCount={(people.president ? 1 : 0) + (people.vp ? 1 : 0)}
         postCount={posts.length}
         action={
           officer ? (
-            <span
-              className="inline-flex items-center rounded-full px-3.5 py-1.5 text-xs font-medium text-white"
-              style={{ background: club.themeColor }}
-            >
+            <Badge tone="brand">
               {/* Admins can act here without holding a seat; say which it is. */}
               {holdsSeat ? "You run this club" : "Admin access"}
-            </span>
+            </Badge>
           ) : mine?.status === "accepted" ? (
-            <Button variant="ghost" onClick={() => leaveClub(club.id)}>
+            <Button variant="secondary" onClick={() => setLeaving(true)}>
               Leave club
             </Button>
+          ) : mine?.status === "requested" ? (
+            <Button
+              variant="secondary"
+              onClick={() => leaveClub(club.id)}
+              title="Withdraw your request"
+            >
+              Requested · Withdraw
+            </Button>
+          ) : !mine ? (
+            <Button onClick={() => requestToJoin(club.id)}>Ask to join</Button>
           ) : null
         }
       />
@@ -106,59 +143,115 @@ export default function ClubPage() {
         </Card>
       ) : null}
 
+      {mine?.status === "requested" ? (
+        <p className="mt-6 rounded-xl border border-line bg-surface px-4 py-3 text-sm text-subtle">
+          Request sent. {club.name}&apos;s president or vice president will let you in —
+          Discussions and Resources open up once they do.
+        </p>
+      ) : null}
+
       <ClubTabs
         tabs={[
-          { id: "feed", label: "Feed", count: posts.length },
-          // The tab is for people inside the club; there is nothing on it for
-          // anyone else, and its count would leak the queue's size.
-          ...(inClub ? [{ id: "review" as const, label: "Review", count: waiting }] : []),
-          { id: "members", label: "Members", count: size },
+          { id: "overview", label: "Overview" },
+          // Discussions, Review and Resources are members-only, so non-members
+          // don't get the tabs — or the counts, which would leak activity.
+          ...(inClub
+            ? [
+                { id: "discussions" as const, label: "Discussions", count: posts.length },
+                { id: "review" as const, label: "Review", count: waiting },
+              ]
+            : []),
+          { id: "events", label: "Events", count: events },
+          {
+            id: "members",
+            label: "Members",
+            // Officers see the requests waiting on them in the tab's count.
+            count: officer && people.requests.length > 0 ? people.requests.length : size,
+          },
+          ...(inClub ? [{ id: "resources" as const, label: "Resources", count: shelfSize }] : []),
           { id: "about", label: "About" },
         ]}
-        active={tab}
-        accent={club.themeColor}
+        active={view}
+        accent={accentFor(club)}
         onSelect={setTab}
       />
 
       <div className="mt-7">
-        <Swap swapKey={tab}>
-        {tab === "feed" ? (
-          <>
-            {canSubmit ? (
-              <PostComposer
-                clubId={club.id}
-                needsReview={!officer}
-                placeholder={
-                  officer ? `Post to ${club.name}…` : `Suggest a post for ${club.name}…`
-                }
-              />
-            ) : (
-              <p className="mb-6 rounded-xl border border-line bg-surface px-4 py-3 text-sm text-subtle">
-                Join {club.name} to write here. Members submit posts for the
-                president and VP to review; officers publish directly.
-              </p>
-            )}
-
-            <div className="space-y-4">
-              {posts.length === 0 ? (
-                <EmptyState>No posts in this club yet.</EmptyState>
-              ) : (
-                posts.map((post, index) => (
-                  <Reveal key={post.id} index={index}>
-                    <PostCard
-                      post={post}
-                      canDelete={post.authorId === me.id || me.role === "admin"}
-                    />
-                  </Reveal>
-                ))
-              )}
-            </div>
-          </>
+        <Swap swapKey={view}>
+        {view === "overview" ? (
+          <ClubOverview club={club} onGoTo={setTab} membersView={inClub} />
         ) : null}
 
-        {tab === "review" ? (inClub ? <ReviewQueue club={club} /> : null) : null}
+        {view === "discussions" ? (
+          <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-8">
+            <div className="min-w-0">
+              {canSubmit ? (
+                <PostComposer
+                  clubId={club.id}
+                  needsReview={!officer}
+                  placeholder={
+                    officer ? `Post to ${club.name}…` : `Suggest a post for ${club.name}…`
+                  }
+                />
+              ) : (
+                <p className="mb-6 rounded-xl border border-line bg-surface px-4 py-3 text-sm text-subtle">
+                  Join {club.name} to write here. Members submit posts for the
+                  president and VP to review; officers publish directly.
+                </p>
+              )}
 
-        {tab === "members" ? (
+              {posts.length > 0 ? (
+                <FeedFilters
+                  active={filter}
+                  counts={filterCounts(posts)}
+                  onSelect={setFilter}
+                />
+              ) : null}
+
+              <div className="space-y-4">
+                {posts.length === 0 ? (
+                  <ClubPrompts club={club} />
+                ) : shown.length === 0 ? (
+                  <EmptyState title="Nothing under this filter.">
+                    Try another one — the club&apos;s posts are all still there.
+                  </EmptyState>
+                ) : (
+                  shown.map((post, index) => (
+                    <Reveal key={post.id} index={index}>
+                      <PostCard
+                        post={post}
+                        canDelete={canDelete(me)}
+                        canPin={officer}
+                      />
+                    </Reveal>
+                  ))
+                )}
+              </div>
+              {state.hasMorePosts ? (
+                <button
+                  type="button"
+                  onClick={() => void loadMorePosts()}
+                  className="mt-6 w-full rounded-lg border border-line px-4 py-3 text-sm font-semibold text-brand hover:bg-surface-hi"
+                >
+                  Load more posts
+                </button>
+              ) : null}
+            </div>
+
+            <aside className="mt-10 space-y-6 lg:sticky lg:top-8 lg:mt-0">
+              <section className="rounded-2xl border border-line bg-surface/70 p-4 backdrop-blur-[2px]">
+                <h3 className="mb-3 text-[10px] font-medium uppercase tracking-[0.18em] text-subtle">
+                  Recent activity
+                </h3>
+                <ClubActivity club={club} limit={5} />
+              </section>
+            </aside>
+          </div>
+        ) : null}
+
+        {view === "review" ? <ReviewQueue club={club} /> : null}
+
+        {view === "members" ? (
           <div className="space-y-8">
             <section>
               <h2 className="mb-3 text-[11px] font-medium uppercase tracking-[0.18em] text-subtle">
@@ -170,7 +263,7 @@ export default function ClubPage() {
                     <PersonCard
                       person={people.president}
                       seat="President"
-                      accent={club.themeColor}
+                      accent={accentFor(club)}
                       onEdit={people.president.id === me.id ? () => setEditing(true) : undefined}
                     />
                   ) : null}
@@ -178,7 +271,7 @@ export default function ClubPage() {
                     <PersonCard
                       person={people.vp}
                       seat="Vice President"
-                      accent={club.themeColor}
+                      accent={accentFor(club)}
                       onEdit={people.vp.id === me.id ? () => setEditing(true) : undefined}
                     />
                   ) : null}
@@ -202,7 +295,7 @@ export default function ClubPage() {
                     <PersonCard
                       key={person.id}
                       person={person}
-                      accent={club.themeColor}
+                      accent={accentFor(club)}
                       onEdit={person.id === me.id ? () => setEditing(true) : undefined}
                     />
                   ))}
@@ -212,6 +305,34 @@ export default function ClubPage() {
 
             {officer ? (
               <>
+                {people.requests.length > 0 ? (
+                  <section>
+                    <h2 className="mb-3 text-[11px] font-medium uppercase tracking-[0.18em] text-subtle">
+                      Asking to join ({people.requests.length})
+                    </h2>
+                    <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+                      {people.requests.map((person) => (
+                        <li key={person.id} className="flex items-center gap-3 px-4 py-3">
+                          <Avatar identity={person} size="sm" />
+                          <span className="flex min-w-0 flex-1 items-baseline text-sm font-medium">
+                            <span className="truncate">{person.displayName}</span>
+                            <ClassTag user={person} />
+                          </span>
+                          <Button onClick={() => answerJoinRequest(club.id, person.id, true)}>
+                            Accept
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            onClick={() => answerJoinRequest(club.id, person.id, false)}
+                          >
+                            Decline
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
+
                 {people.pending.length > 0 ? (
                   <section>
                     <h2 className="mb-3 text-[11px] font-medium uppercase tracking-[0.18em] text-subtle">
@@ -220,7 +341,7 @@ export default function ClubPage() {
                     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                       {people.pending.map(({ user }) => (
                         <div key={user.id} className="opacity-60">
-                          <PersonCard person={user} seat="Invited" accent={club.themeColor} />
+                          <PersonCard person={user} seat="Invited" accent={accentFor(club)} />
                         </div>
                       ))}
                     </div>
@@ -233,7 +354,13 @@ export default function ClubPage() {
           </div>
         ) : null}
 
-        {tab === "about" ? (
+        {view === "events" ? <ClubEvents club={club} canManage={officer} /> : null}
+
+        {view === "resources" ? (
+          <ClubResources club={club} canManage={officer} canRemove={canDelete(me)} />
+        ) : null}
+
+        {view === "about" ? (
           <div className="space-y-4">
             {officer ? (
               <ClubEditor club={club} />
@@ -244,18 +371,31 @@ export default function ClubPage() {
                 </p>
               </Card>
             )}
-            {me.role === "admin" ? <OfficerAssigner club={club} /> : null}
+            {me.role === "admin" || me.role === "school_admin" ? (
+              <>
+                <OfficerAssigner club={club} />
+                <ClubDanger club={club} />
+              </>
+            ) : null}
           </div>
         ) : null}
         </Swap>
       </div>
 
       <ProfileDialog open={editing} person={me} onClose={() => setEditing(false)} />
+      <ConfirmDialog
+        open={leaving}
+        title={`Leave ${club.name}?`}
+        body="You'll lose access to its Discussions and Resources. To come back, you'll need to ask to join again."
+        confirmLabel="Leave club"
+        onConfirm={() => leaveClub(club.id)}
+        onClose={() => setLeaving(false)}
+      />
     </>
   );
 }
 
-/** President/VP customization: description and theme colour. */
+/** President/VP customization: description, colour and the club's two pictures. */
 function ClubEditor({ club }: { club: Club }) {
   const { updateClub } = useActions();
   const [description, setDescription] = useState(club.description);
@@ -285,6 +425,11 @@ function ClubEditor({ club }: { club: Club }) {
         </div>
       </div>
 
+      <div>
+        <span className="mb-2 block text-sm font-semibold">Artwork</span>
+        <ClubArtworkFields club={club} />
+      </div>
+
       <div className="flex justify-end">
         <Button
           disabled={saved}
@@ -293,6 +438,48 @@ function ClubEditor({ club }: { club: Club }) {
           {saved ? "Saved" : "Save changes"}
         </Button>
       </div>
+    </Card>
+  );
+}
+
+/**
+ * Deleting a club takes its whole feed, roster, calendar and shelf with it, so
+ * it sits behind a type-to-confirm and behind the school admin role — the same
+ * people who can create one. The database enforces the same rule; this is only
+ * the door.
+ */
+function ClubDanger({ club }: { club: Club }) {
+  const { deleteClub } = useActions();
+  const router = useRouter();
+  const [confirming, setConfirming] = useState(false);
+
+  return (
+    <Card className="space-y-3 border-down/40">
+      <div>
+        <p className="text-sm font-semibold text-down">Delete this club</p>
+        <p className="mt-1 text-xs leading-relaxed text-subtle">
+          Removes {club.name} for everyone, with every post, poll, reaction, membership,
+          event and resource that belongs to it. This cannot be undone.
+        </p>
+      </div>
+      <div>
+        <Button variant="danger" size="sm" onClick={() => setConfirming(true)}>
+          Delete {club.name}
+        </Button>
+      </div>
+
+      <ConfirmDialog
+        open={confirming}
+        title={`Delete ${club.name}?`}
+        body="Every post, poll vote, reaction, membership, event and resource belonging to this club is deleted for everyone. There is no undo."
+        confirmLabel="Delete club"
+        typeToConfirm="DELETE"
+        onConfirm={() => {
+          deleteClub(club.id);
+          router.push("/clubs");
+        }}
+        onClose={() => setConfirming(false)}
+      />
     </Card>
   );
 }

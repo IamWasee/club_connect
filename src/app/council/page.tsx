@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useState } from "react";
 
-import { Avatar } from "@/components/Avatar";
 import { Button, Card, EmptyState, Field, PageHead, TextInput } from "@/components/ui";
 import { useActions, useDemo } from "@/demo/store";
 import { userById } from "@/demo/selectors";
@@ -11,26 +10,22 @@ import { PersonCard } from "@/components/PersonCard";
 import { ConfirmDialog, ProfileDialog } from "@/components/Dialogs";
 import type { CouncilSeat, User } from "@/demo/types";
 
-const SEAT_LABELS: Record<CouncilSeat, string> = {
-  president: "President",
-  "vice-president": "Vice President",
-  member: "Member",
-};
-
 const BIO_MAX = 100;
 
 export default function CouncilPage() {
   const { state, me } = useDemo();
-  const { removeCouncilMember } = useActions();
+  const { removeCouncilMember, createCouncilRole } = useActions();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState<User | null>(null);
 
   const mayManage = me.role === "admin";
   // President, then VP, then everyone else in the order they were appointed.
-  const rank: Record<CouncilSeat, number> = { president: 0, "vice-president": 1, member: 2 };
-  const ordered = [...state.council].sort((a, b) => rank[a.role] - rank[b.role]);
+  const rank = (role: CouncilSeat) =>
+    role === "president" ? 0 : role === "vice-president" ? 1 : role === "member" ? 2 : 3;
+  const ordered = [...state.council].sort((a, b) => rank(a.role) - rank(b.role));
   const onCouncil = state.council.some((c) => c.userId === me.id);
+  const canCreateRole = me.role === "admin" || me.role === "school_admin" || onCouncil;
 
   return (
     <>
@@ -79,12 +74,18 @@ export default function CouncilPage() {
               <PersonCard
                 key={entry.userId}
                 person={person}
-                seat={SEAT_LABELS[entry.role]}
+                seat={state.councilRoles.find((role) => role.id === entry.role)?.label ?? entry.role}
                 onEdit={person.id === me.id ? () => setEditing(true) : undefined}
                 onRemove={mayManage ? () => setRemoving(person) : undefined}
               />
             );
           })}
+        </div>
+      ) : null}
+
+      {canCreateRole ? (
+        <div className="mt-10">
+          <CustomRoleForm roles={state.councilRoles} onCreate={createCouncilRole} />
         </div>
       ) : null}
 
@@ -111,6 +112,52 @@ export default function CouncilPage() {
         />
       ) : null}
     </>
+  );
+}
+
+function CustomRoleForm({
+  roles,
+  onCreate,
+}: {
+  roles: Array<{ id: string; label: string }>;
+  onCreate: (label: string) => void;
+}) {
+  const [label, setLabel] = useState("");
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const clean = label.trim();
+    if (!clean || roles.some((role) => role.label.toLowerCase() === clean.toLowerCase())) return;
+    onCreate(clean);
+    setLabel("");
+  }
+
+  return (
+    <Card className="mb-6">
+      <h2 className="font-display text-xl">Create a council role</h2>
+      <p className="mt-1 text-sm text-subtle">
+        Admins, School Admins, and council members can add roles for this council.
+      </p>
+      <form onSubmit={submit} className="mt-4 flex flex-col gap-3 sm:flex-row">
+        <TextInput
+          value={label}
+          maxLength={40}
+          onChange={(event) => setLabel(event.target.value)}
+          placeholder="e.g. Communications Lead"
+          aria-label="New council role name"
+        />
+        <Button type="submit" disabled={!label.trim()}>
+          Create role
+        </Button>
+      </form>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {roles.map((role) => (
+          <span key={role.id} className="rounded-full border border-line px-2.5 py-1 text-xs text-subtle">
+            {role.label}
+          </span>
+        ))}
+      </div>
+    </Card>
   );
 }
 
@@ -170,8 +217,11 @@ function AddCouncilForm({ onDone }: { onDone: () => void }) {
               onChange={(e) => setRole(e.target.value as CouncilSeat)}
               className="w-full rounded-xl border border-line bg-canvas px-3 py-2.5 text-sm text-ink focus:border-brand focus:outline-none"
             >
-              <option value="president">President</option>
-              <option value="member">Member</option>
+              {state.councilRoles.map((councilRole) => (
+                <option key={councilRole.id} value={councilRole.id}>
+                  {councilRole.label}
+                </option>
+              ))}
             </select>
           </Field>
         </div>

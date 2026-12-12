@@ -46,10 +46,24 @@ export function ClubMark({
   size = "md",
   tinted = true,
 }: {
-  club: Pick<Club, "pattern" | "themeColor">;
+  club: Pick<Club, "pattern" | "themeColor"> & { logoUrl?: string | null };
   size?: keyof typeof MARK_SIZES;
   tinted?: boolean;
 }) {
+  // A club that has uploaded its own picture uses it everywhere the drawn
+  // monogram would otherwise appear.
+  if (club.logoUrl) {
+    return (
+      <span
+        aria-hidden="true"
+        className={`${MARK_SIZES[size]} inline-flex shrink-0 items-center justify-center overflow-hidden`}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={club.logoUrl} alt="" className="h-full w-full object-cover" />
+      </span>
+    );
+  }
+
   return (
     <span
       aria-hidden="true"

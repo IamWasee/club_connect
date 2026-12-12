@@ -5,14 +5,16 @@ import { useState } from "react";
 import { Avatar } from "@/components/Avatar";
 import { Button, Card, TextInput } from "@/components/ui";
 import { useActions, useDemo } from "@/demo/store";
-import { findByEmail, membership } from "@/demo/selectors";
-import type { Club } from "@/demo/types";
+import { membership } from "@/demo/selectors";
+import { db } from "@/lib/db";
+import type { Club, ClubMemberStatus } from "@/demo/types";
+import { ClassTag } from "@/components/ClassTag";
 
 type Result =
   | { kind: "idle" }
   | { kind: "none" }
   | { kind: "found"; userId: string }
-  | { kind: "already"; userId: string; status: "invited" | "accepted" };
+  | { kind: "already"; userId: string; status: ClubMemberStatus };
 
 /**
  * The only place a real email is ever used. Search is exact-match and returns
@@ -26,16 +28,30 @@ export function InviteTool({ club }: { club: Club }) {
   const [email, setEmail] = useState("");
   const [result, setResult] = useState<Result>({ kind: "idle" });
 
-  function search(e: React.FormEvent) {
-    e.preventDefault();
-    const found = findByEmail(state, email);
-    if (!found) return setResult({ kind: "none" });
+  const [searching, setSearching] = useState(false);
 
-    const existing = membership(state, club.id, found.id);
+  async function search(e: React.FormEvent) {
+    e.preventDefault();
+    if (searching) return;
+    // Emails are not in the browser (0026), so the lookup happens server-side
+    // and answers with an id only.
+    setSearching(true);
+    let foundId: string | null = null;
+    try {
+      foundId = await db.findPersonByEmail(email.trim());
+    } catch {
+      foundId = null;
+    }
+    setSearching(false);
+    if (!foundId || !state.users.some((u) => u.id === foundId)) {
+      return setResult({ kind: "none" });
+    }
+
+    const existing = membership(state, club.id, foundId);
     setResult(
       existing
-        ? { kind: "already", userId: found.id, status: existing.status }
-        : { kind: "found", userId: found.id },
+        ? { kind: "already", userId: foundId, status: existing.status }
+        : { kind: "found", userId: foundId },
     );
   }
 
@@ -61,10 +77,10 @@ export function InviteTool({ club }: { club: Club }) {
             setEmail(e.target.value);
             setResult({ kind: "idle" });
           }}
-          placeholder="firstname.lastname@northside.edu"
+          placeholder="their school email"
         />
-        <Button type="submit" disabled={!email.trim()}>
-          Search
+        <Button type="submit" disabled={!email.trim() || searching}>
+          {searching ? "Searching…" : "Search"}
         </Button>
       </form>
 
@@ -78,13 +94,18 @@ export function InviteTool({ club }: { club: Club }) {
       {person ? (
         <div className="mt-4 flex items-center gap-3 rounded-xl border border-line bg-canvas p-3">
           <Avatar identity={person} size="sm" />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">
-            {person.displayName}
+          <span className="flex min-w-0 flex-1 items-baseline text-sm font-medium">
+            <span className="truncate">{person.displayName}</span>
+            <ClassTag user={person} />
           </span>
 
           {result.kind === "already" ? (
             <span className="text-xs text-subtle">
-              {result.status === "accepted" ? "Already a member" : "Invite pending"}
+              {result.status === "accepted"
+                ? "Already a member"
+                : result.status === "requested"
+                  ? "Asked to join — answer it under Members"
+                  : "Invite pending"}
             </span>
           ) : (
             <Button
@@ -100,27 +121,6 @@ export function InviteTool({ club }: { club: Club }) {
         </div>
       ) : null}
 
-      <details className="mt-4">
-        <summary className="cursor-pointer text-xs text-subtle">
-          Demo emails you can try
-        </summary>
-        <ul className="mt-2 space-y-1 text-xs text-subtle">
-          {state.users.slice(0, 6).map((user) => (
-            <li key={user.id}>
-              <button
-                type="button"
-                onClick={() => {
-                  setEmail(user.email);
-                  setResult({ kind: "idle" });
-                }}
-                className="font-mono hover:text-ink hover:underline"
-              >
-                {user.email}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </details>
     </Card>
   );
 }

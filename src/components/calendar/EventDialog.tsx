@@ -7,9 +7,10 @@ import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/ui";
 import { ConfirmDialog } from "@/components/Dialogs";
 import { useActions, useDemo } from "@/demo/store";
-import { canSeeSignups, isSignedUp, signupsFor, userById } from "@/demo/selectors";
+import { canDelete, canSeeSignups, isSignedUp, signupsFor, userById } from "@/demo/selectors";
 import { eventEnd, eventStart, shortTime } from "@/demo/calendar";
 import type { Event } from "@/demo/types";
+import { ClassTag } from "@/components/ClassTag";
 
 /**
  * The card that opens when an event is clicked — Google's event popover:
@@ -27,7 +28,7 @@ export function EventDialog({ event, onClose }: { event: Event; onClose: () => v
   const maySeeList = canSeeSignups(event, me);
   const attendees = signupsFor(state, event.id);
   const isPast = end.getTime() < Date.now();
-  const mayDelete = event.createdBy === me.id || me.role === "admin";
+  const mayDelete = canDelete(me);
 
   const when = event.allDay
     ? `${start.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })} · All day`
@@ -93,6 +94,7 @@ export function EventDialog({ event, onClose }: { event: Event; onClose: () => v
                 <li key={person.id} className="flex items-center gap-1.5">
                   <Avatar identity={person} size="xs" />
                   <span className="text-xs">{person.displayName}</span>
+                  <ClassTag user={person} className="ml-0" />
                 </li>
               ))}
             </ul>
