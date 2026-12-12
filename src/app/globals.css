@@ -2,133 +2,473 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* shadcn drives dark mode off a `.dark` ancestor; this app has always followed
-   the OS. Honour both, so components pulled from a registry react to the system
-   setting like everything else here. */
+/* ClubConnect — design system.
+
+   Graphite & amber. Neutrals are warm greys with almost no chroma, so the
+   interface reads as calm paper rather than a tinted wash; one burnt-amber
+   accent carries every primary action, link and focus ring. Red is reserved
+   for the negative reaction and destructive actions; a quiet green for the
+   positive reaction. The background is flat — no gradient.
+
+   Every name is defined for BOTH themes. The app follows the OS until the
+   person picks Light or Dark (ThemeToggle), which sets `data-theme` on <html>. */
+
 @custom-variant dark {
   @media (prefers-color-scheme: dark) {
-    @slot;
+    &:not(:where([data-theme="light"], [data-theme="light"] *)) {
+      @slot;
+    }
   }
-  &:is(.dark *) {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
     @slot;
   }
 }
 
-/* The app's own palette. A small token set so the whole thing can be reskinned
-   later without touching component structure.
+/* --------------------------------------------------------------- colour -- */
 
-   `@theme` must sit at the top level in Tailwind v4 — it can't be nested in a
-   media query. It registers the light palette and generates the utilities;
-   dark mode then re-points the same custom properties in a plain :root block
-   below, which the generated utilities pick up automatically.
+:root {
+  --canvas: oklch(0.972 0.004 80);
+  --paper: oklch(0.984 0.003 80);
+  --surface: oklch(0.995 0.002 80);
+  --surface-hi: oklch(0.945 0.006 75);
+  --line: oklch(0.900 0.007 75);
+  --line-strong: oklch(0.640 0.012 70);
+  --ink: oklch(0.215 0.010 60);
+  --subtle: oklch(0.505 0.012 65);
+  --brand: oklch(0.525 0.140 45);
+  --brand-soft: oklch(0.945 0.030 60);
+  --on-brand: oklch(0.990 0.005 80);
+  --up: oklch(0.500 0.105 160);
+  --up-soft: oklch(0.945 0.030 160);
+  --down: oklch(0.520 0.170 25);
+  --down-soft: oklch(0.945 0.035 25);
+  --focus: oklch(0.600 0.150 50);
+  --overlay: oklch(0.200 0.010 60 / 0.45);
+  --wash: linear-gradient(oklch(0.972 0.004 80), oklch(0.972 0.004 80));
+  --club-scene: 0.05;
+  --club-football: oklch(0.455 0.062 155);
+  --club-environmental: oklch(0.455 0.062 132);
+  --club-stem: oklch(0.455 0.062 212);
+  --club-math: oklch(0.455 0.062 262);
+  --club-debate: oklch(0.455 0.062 300);
+  --club-film: oklch(0.455 0.062 338);
+}
 
-   Note `--color-subtle` rather than `muted`: shadcn's scale uses `muted` for a
-   background, and two `--color-muted` definitions would collide on `bg-muted`
-   and `text-muted`. Ours is a text colour, so it gets its own name. */
-@theme {
-  /* Sage / eucalyptus, taken off the reference poster. Paper is a misty green
-     wash, ink is a warm near-black, and the single accent is a deep forest
-     green. No pure #000 or #fff anywhere. */
-  --color-canvas: oklch(93.5% 0.018 155);
-  --color-paper: oklch(97.2% 0.009 155);
-  --color-surface: oklch(98.4% 0.006 155);
-  --color-line: oklch(87% 0.018 155);
-  --color-ink: oklch(21% 0.014 155);
-  --color-subtle: oklch(46% 0.016 155);
-  --color-brand: oklch(38% 0.058 155);
-  --color-brand-soft: oklch(90% 0.028 155);
-  --color-on-brand: oklch(97.2% 0.009 155);
-  --color-up: oklch(45% 0.09 155);
-  --color-up-soft: oklch(90% 0.035 155);
-  --color-down: oklch(47% 0.14 28);
-  --color-down-soft: oklch(91% 0.035 28);
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --canvas: oklch(0.165 0.004 60);
+    --paper: oklch(0.195 0.005 60);
+    --surface: oklch(0.222 0.006 60);
+    --surface-hi: oklch(0.270 0.007 60);
+    --line: oklch(0.300 0.007 60);
+    --line-strong: oklch(0.500 0.010 65);
+    --ink: oklch(0.950 0.006 80);
+    --subtle: oklch(0.700 0.010 75);
+    --brand: oklch(0.760 0.135 62);
+    --brand-soft: oklch(0.300 0.050 55);
+    --on-brand: oklch(0.180 0.020 55);
+    --up: oklch(0.770 0.110 160);
+    --up-soft: oklch(0.300 0.045 160);
+    --down: oklch(0.720 0.140 25);
+    --down-soft: oklch(0.320 0.060 25);
+    --focus: oklch(0.780 0.130 62);
+    --overlay: oklch(0.080 0.005 60 / 0.65);
+    --wash: linear-gradient(oklch(0.165 0.004 60), oklch(0.165 0.004 60));
+    --club-scene: 0.08;
+    --club-football: oklch(0.780 0.078 155);
+    --club-environmental: oklch(0.780 0.078 132);
+    --club-stem: oklch(0.780 0.078 212);
+    --club-math: oklch(0.780 0.078 262);
+    --club-debate: oklch(0.780 0.078 300);
+    --club-film: oklch(0.780 0.078 338);
+  }
+}
 
-  --font-sans: var(--font-geist), ui-sans-serif, system-ui, -apple-system,
-    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-display: var(--font-archivo), var(--font-geist), ui-sans-serif,
-    system-ui, sans-serif;
+/* Manual choice from the theme toggle. */
+[data-theme="dark"] {
+  --canvas: oklch(0.165 0.004 60);
+  --paper: oklch(0.195 0.005 60);
+  --surface: oklch(0.222 0.006 60);
+  --surface-hi: oklch(0.270 0.007 60);
+  --line: oklch(0.300 0.007 60);
+  --line-strong: oklch(0.500 0.010 65);
+  --ink: oklch(0.950 0.006 80);
+  --subtle: oklch(0.700 0.010 75);
+  --brand: oklch(0.760 0.135 62);
+  --brand-soft: oklch(0.300 0.050 55);
+  --on-brand: oklch(0.180 0.020 55);
+  --up: oklch(0.770 0.110 160);
+  --up-soft: oklch(0.300 0.045 160);
+  --down: oklch(0.720 0.140 25);
+  --down-soft: oklch(0.320 0.060 25);
+  --focus: oklch(0.780 0.130 62);
+  --overlay: oklch(0.080 0.005 60 / 0.65);
+  --wash: linear-gradient(oklch(0.165 0.004 60), oklch(0.165 0.004 60));
+  --club-scene: 0.08;
+  --club-football: oklch(0.780 0.078 155);
+  --club-environmental: oklch(0.780 0.078 132);
+  --club-stem: oklch(0.780 0.078 212);
+  --club-math: oklch(0.780 0.078 262);
+  --club-debate: oklch(0.780 0.078 300);
+  --club-film: oklch(0.780 0.078 338);
+}
+
+[data-theme="light"] {
+  --canvas: oklch(0.972 0.004 80);
+  --paper: oklch(0.984 0.003 80);
+  --surface: oklch(0.995 0.002 80);
+  --surface-hi: oklch(0.945 0.006 75);
+  --line: oklch(0.900 0.007 75);
+  --line-strong: oklch(0.640 0.012 70);
+  --ink: oklch(0.215 0.010 60);
+  --subtle: oklch(0.505 0.012 65);
+  --brand: oklch(0.525 0.140 45);
+  --brand-soft: oklch(0.945 0.030 60);
+  --on-brand: oklch(0.990 0.005 80);
+  --up: oklch(0.500 0.105 160);
+  --up-soft: oklch(0.945 0.030 160);
+  --down: oklch(0.520 0.170 25);
+  --down-soft: oklch(0.945 0.035 25);
+  --focus: oklch(0.600 0.150 50);
+  --overlay: oklch(0.200 0.010 60 / 0.45);
+  --wash: linear-gradient(oklch(0.972 0.004 80), oklch(0.972 0.004 80));
+  --club-scene: 0.05;
+  --club-football: oklch(0.455 0.062 155);
+  --club-environmental: oklch(0.455 0.062 132);
+  --club-stem: oklch(0.455 0.062 212);
+  --club-math: oklch(0.455 0.062 262);
+  --club-debate: oklch(0.455 0.062 300);
+  --club-film: oklch(0.455 0.062 338);
+}
+
+/* ----------------------------------------------------------------- type -- */
+
+:root {
+  /* next/font supplies the variables; the stacks below are the fallbacks. */
+  --font-display: var(--font-archivo), "Helvetica Neue", Helvetica, sans-serif;
+  --font-text: var(--font-geist), "Helvetica Neue", Helvetica, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* The sizes themselves are declared in `@theme` below, so Tailwind emits
+     `text-d1` … `text-label` as real utilities. They land on :root from
+     there, which is why `var(--text-base)` still resolves here. */
+  --tracking-display: -0.035em;
+  --leading-display: 0.94;
+  --leading-tight: 1.25;
+  --leading-normal: 1.45;
+  --leading-body: 1.55;
+  --tracking-text: -0.011em;
+  --tracking-label: 0.14em;
+  --weight-label: 600;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-display: 800;
+}
+
+/* ---------------------------------------------------------------- space -- */
+
+:root {
+  --space-0: 0;
+  --space-1: 0.125rem;
+  --space-2: 0.25rem;
+  --space-3: 0.375rem;
+  --space-4: 0.5rem;   /* the workhorse: row gap inside a card */
+  --space-5: 0.625rem;
+  --space-6: 0.75rem;
+  --space-8: 1rem;     /* gap between cards */
+  --space-10: 1.25rem;
+  --space-12: 1.5rem;  /* panel padding, column gap */
+  --space-16: 2rem;    /* section separation */
+  --space-20: 2.5rem;
+  --space-24: 3rem;
+  --space-32: 4rem;
+
+  --measure-feed: 42rem;  /* post body never exceeds this */
+  --measure-prose: 34rem;
+  --tap-min: 2.75rem;     /* 44 — every interactive target */
+  --nav-rail-w: 4.5rem;
+  --bottom-tabs-h: 3.5rem;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* ---------------------------------------------------------------- shape -- */
+
+:root {
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --radius-full: 999px;
+
+  /* Three elevation steps and no more. Shadows never carry meaning; they only
+     lift a surface off the wash. */
+  --elev-0: none;
+  --elev-1: 0 1px 2px oklch(0.200 0.010 60 / 0.04),
+            0 1px 1px oklch(0.200 0.010 60 / 0.03);
+  --elev-2: 0 2px 6px oklch(0.200 0.010 60 / 0.05),
+            0 8px 20px oklch(0.200 0.010 60 / 0.05);
+  --elev-3: 0 4px 12px oklch(0.200 0.010 60 / 0.08),
+            0 24px 60px oklch(0.200 0.010 60 / 0.12);
+
+  --blur-card: blur(8px);
+  --blur-chrome: blur(16px);
+
+  --ring-width: 2px;
+  --ring-offset: 2px;
+  --ring: var(--ring-width) solid var(--focus);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    /* Same hue family after dark: deep forest paper, bone ink. */
-    --color-canvas: oklch(19% 0.021 155);
-    --color-paper: oklch(22.5% 0.024 155);
-    --color-surface: oklch(24.5% 0.024 155);
-    --color-line: oklch(32% 0.024 155);
-    --color-ink: oklch(95% 0.012 155);
-    --color-subtle: oklch(70% 0.021 155);
-    --color-brand: oklch(80% 0.09 155);
-    --color-brand-soft: oklch(30% 0.038 155);
-    --color-on-brand: oklch(19% 0.021 155);
-    --color-up: oklch(80% 0.11 155);
-    --color-up-soft: oklch(30% 0.04 155);
-    --color-down: oklch(72% 0.14 28);
-    --color-down-soft: oklch(31% 0.05 28);
+    --elev-1: 0 1px 2px oklch(0.080 0.005 60 / 0.36);
+    --elev-2: 0 2px 6px oklch(0.080 0.005 60 / 0.40),
+              0 8px 20px oklch(0.080 0.005 60 / 0.34);
+    --elev-3: 0 4px 12px oklch(0.080 0.005 60 / 0.48),
+              0 24px 60px oklch(0.080 0.005 60 / 0.56);
   }
 }
 
-html {
-  color-scheme: light dark;
+.dark,
+[data-theme="dark"] {
+  --elev-1: 0 1px 2px oklch(0.080 0.005 60 / 0.36);
+  --elev-2: 0 2px 6px oklch(0.080 0.005 60 / 0.40), 0 8px 20px oklch(0.080 0.005 60 / 0.34);
+  --elev-3: 0 4px 12px oklch(0.080 0.005 60 / 0.48), 0 24px 60px oklch(0.080 0.005 60 / 0.56);
 }
 
-body {
-  /* The poster's misty wash: light pools top-left, deepens toward the corners.
-     `background-attachment: fixed` keeps it still while content scrolls. */
-  background-color: var(--color-canvas);
-  background-image:
-    radial-gradient(120% 90% at 12% 4%, var(--color-paper) 0%, transparent 62%),
-    radial-gradient(90% 80% at 92% 96%, var(--color-paper) 0%, transparent 58%);
-  background-attachment: fixed;
-  color: var(--color-ink);
-  -webkit-font-smoothing: antialiased;
-}
+/* --------------------------------------------------------------- motion -- */
 
-/* Display type is the loudest thing on the page, so it carries the poster's
-   tight, wide, near-black setting. */
-.font-display {
-  font-family: var(--font-display);
-  font-weight: 800;
-  letter-spacing: -0.035em;
-  line-height: 0.94;
-}
+/* Nothing may depend on an animation running to be readable. Opacity never
+   animates from 0 on text, headings, or any block of content. Motion is for
+   FEEDBACK (a vote landing, a reaction filling, a toast arriving) and for
+   OVERLAYS (dialogs, sheets, popovers). Nothing else animates. */
+:root {
+  --dur-1: 90ms;   /* press / release, hover fills */
+  --dur-2: 140ms;  /* reaction fill, chip toggle */
+  --dur-3: 200ms;  /* poll bar growth, popover, toast in */
+  --dur-4: 280ms;  /* dialog / bottom sheet */
+  --dur-5: 420ms;  /* poll reveal cascade */
+  --stagger: 40ms;
 
-/* Keyboard focus stays visible everywhere; pointer focus stays quiet. */
-:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-emphasis: cubic-bezier(0.16, 1, 0.3, 1);
 
-/* Entrance for feed items.
-   Transform-only and `forwards`, deliberately: with no fill applied before it
-   starts, an element that never animates (JS off, a throttled background tab,
-   a failed hydration) still renders in its natural, fully readable state. An
-   opacity-based reveal leaves content stuck invisible in exactly those cases. */
-@keyframes reveal-rise {
-  from {
-    transform: translateY(14px);
-  }
-  to {
-    transform: translateY(0);
-  }
-}
-
-.reveal-rise {
-  animation: reveal-rise 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  animation-delay: var(--reveal-delay, 0ms);
+  --lift-hover: translateY(-1px);
+  --press-scale: 0.97;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reveal-rise {
-    animation: none;
+  :root {
+    --dur-1: 1ms; --dur-2: 1ms; --dur-3: 1ms; --dur-4: 1ms; --dur-5: 1ms;
+    --stagger: 0ms;
+    --lift-hover: none;
+    --press-scale: 1;
+  }
+}
+
+/* The only keyframes in the system. Note what is absent: no fade-in-up, no
+   reveal-on-scroll, no entrance animation of any kind for content. Headings
+   and body text are painted at full opacity by the first frame. */
+@keyframes cc-shimmer   { from { background-position: 200% 0 } to { background-position: -200% 0 } }
+@keyframes cc-fade-in   { from { opacity: 0 } to { opacity: 1 } }
+@keyframes cc-dialog-in { from { opacity: 0; transform: translateY(8px) scale(0.985) } to { opacity: 1; transform: none } }
+@keyframes cc-sheet-in  { from { transform: translateY(100%) } to { transform: none } }
+@keyframes cc-bloom     { from { transform: scale(0.2); opacity: 0.55 } to { transform: scale(1); opacity: 0 } }
+@keyframes cc-roll-up   { from { transform: translateY(0.55em) } to { transform: none } }
+@keyframes cc-roll-down { from { transform: translateY(-0.55em) } to { transform: none } }
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes cc-shimmer   { from { background-position: 0 0 } to { background-position: 0 0 } }
+  @keyframes cc-fade-in   { from { opacity: 1 } to { opacity: 1 } }
+  @keyframes cc-dialog-in { from { opacity: 1; transform: none } to { opacity: 1; transform: none } }
+  @keyframes cc-sheet-in  { from { transform: none } to { transform: none } }
+  @keyframes cc-bloom     { from { opacity: 0 } to { opacity: 0 } }
+  @keyframes cc-roll-up   { from { transform: none } to { transform: none } }
+  @keyframes cc-roll-down { from { transform: none } to { transform: none } }
+}
+
+/* ------------------------------------------------ tailwind v4 theme map -- */
+
+/* Every name here re-points a custom property already defined for both
+   themes, so `bg-surface` and `text-subtle` follow prefers-color-scheme with
+   no `dark:` variants needed. */
+@theme {
+  --color-canvas: var(--canvas);
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-surface-hi: var(--surface-hi);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-subtle: var(--subtle);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-on-brand: var(--on-brand);
+  --color-up: var(--up);
+  --color-up-soft: var(--up-soft);
+  --color-down: var(--down);
+  --color-down-soft: var(--down-soft);
+  --color-focus: var(--focus);
+  --color-overlay: var(--overlay);
+
+  --color-club-football: var(--club-football);
+  --color-club-debate: var(--club-debate);
+  --color-club-film: var(--club-film);
+  --color-club-math: var(--club-math);
+  --color-club-stem: var(--club-stem);
+  --color-club-environmental: var(--club-environmental);
+
+  --font-sans: var(--font-text);
+
+  /* display — always Archivo 800 / -0.035em / 0.94 */
+  --text-d1: 4.5rem;   /* 72 — page headers, poster proportions */
+  --text-d2: 3.25rem;  /* 52 — club masthead, section openers */
+  --text-d3: 2.25rem;  /* 36 — dialog titles, big numbers */
+  --text-d4: 1.625rem; /* 26 — panel headlines, post titles */
+
+  /* text — 15px is the default, not 16. A density decision. */
+  --text-lg: 1.0625rem;
+  --text-base: 0.9375rem;
+  --text-sm: 0.8125rem;
+  --text-xs: 0.75rem;
+
+  /* label — the small tracked eyebrow above every page headline */
+  --text-label: 0.6875rem;
+
+  --text-d1--line-height: 0.94;
+  --text-d1--letter-spacing: -0.035em;
+  --text-d1--font-weight: 800;
+  --text-d2--line-height: 0.94;
+  --text-d2--letter-spacing: -0.035em;
+  --text-d2--font-weight: 800;
+  --text-d3--line-height: 0.94;
+  --text-d3--letter-spacing: -0.035em;
+  --text-d3--font-weight: 800;
+  --text-d4--line-height: 0.94;
+  --text-d4--letter-spacing: -0.035em;
+  --text-d4--font-weight: 800;
+  --text-label--letter-spacing: 0.14em;
+  --text-label--font-weight: 600;
+
+  --shadow-e1: var(--elev-1);
+  --shadow-e2: var(--elev-2);
+  --shadow-e3: var(--elev-3);
+
+  --blur-card: 8px;
+  --blur-chrome: 16px;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-emphasis: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ----------------------------------------------------------------- base -- */
+
+/* These are element resets, so they belong in Tailwind's `base` layer.
+   Unlayered they would outrank every utility — `button { color: inherit }`
+   sitting outside a layer silently beats `text-subtle` on every button in the
+   app, which is exactly the bug this comment exists to prevent. */
+@layer base {
+  html {
+    color-scheme: light dark;
+    -webkit-text-size-adjust: 100%;
+    /* Checkboxes, radios and range inputs take the accent, not system blue. */
+    accent-color: var(--brand);
+  }
+
+  /* A manual theme choice must win for native controls and scrollbars too. */
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--font-text);
+    font-size: var(--text-base);
+    line-height: var(--leading-normal);
+    letter-spacing: var(--tracking-text);
+    color: var(--ink);
+    background-color: var(--canvas);
+    background-image: var(--wash);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Display type is the loudest thing on the page: Archivo 800, set hard. */
+  .font-display,
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    font-weight: var(--weight-display);
+    letter-spacing: var(--tracking-display);
+    line-height: var(--leading-display);
+  }
+
+  a {
+    color: var(--brand);
+    text-decoration-color: color-mix(in oklch, var(--brand) 40%, transparent);
+    text-underline-offset: 2px;
+  }
+  a:hover {
+    color: var(--ink);
+    text-decoration-color: var(--ink);
+  }
+
+  /* Keyboard focus stays visible everywhere; pointer focus stays quiet. */
+  :focus-visible {
+    outline: var(--ring);
+    outline-offset: var(--ring-offset);
+    border-radius: var(--radius-xs);
+  }
+
+  button {
+    font: inherit;
+    letter-spacing: inherit;
+  }
+
+  /* Tailwind v4's preflight sets `cursor: default` on buttons, so nothing in
+     the app read as clickable — an event chip, a tab, a reaction. Put the hand
+     back on anything that can actually be pressed, and only on those: a
+     disabled control should still say so with the arrow. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  label:has(> input[type="file"]),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: var(--brand-soft);
+    color: var(--ink);
+  }
+
+  /* The per-club scene sits behind everything on a club route: full-page
+     artwork in the club's own colour, anchored to the BOTTOM of the viewport,
+     faded out toward the top. There are no banner images in this system. */
+  .cc-scene {
+    position: fixed;
+    inset: auto 0 0 0;
+    pointer-events: none;
+    z-index: -1;
+    opacity: var(--club-scene);
+    color: var(--club-accent, var(--brand));
+    mask-image: linear-gradient(to top, oklch(0 0 0) 0%, oklch(0 0 0) 34%, transparent 100%);
   }
 }
 
 /* ------------------------------------------------------ shadcn registry API */
 
+/* shadcn's semantic names point at the palette above rather than carrying
+   their own greys, so anything installed from a registry inherits this app's
+   colours and its dark mode with no second set of values to keep in sync. */
 @theme inline {
-  --font-heading: var(--font-sans);
+  --font-heading: var(--font-display);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -142,7 +482,7 @@ body {
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
+  --color-ring: var(--ring-color);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
@@ -160,128 +500,53 @@ body {
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
-  --color-chart-scale-pattern-color: var(--chart-scale-pattern-color);
-  --color-chart-scale-05: var(--chart-scale-05);
-  --color-chart-scale-04: var(--chart-scale-04);
-  --color-chart-scale-03: var(--chart-scale-03);
-  --color-chart-scale-02: var(--chart-scale-02);
-  --color-chart-scale-01: var(--chart-scale-01);
-  --color-chart-label: var(--chart-label);
-  --color-chart-marker-foreground: var(--chart-marker-foreground);
-  --color-chart-marker-border: var(--chart-marker-border);
-  --color-chart-marker-background: var(--chart-marker-background);
-  --color-chart-tooltip-muted: var(--chart-tooltip-muted);
-  --color-chart-tooltip-foreground: var(--chart-tooltip-foreground);
-  --color-chart-tooltip-background: var(--chart-tooltip-background);
-  --color-chart-grid: var(--chart-grid);
-  --color-chart-crosshair: var(--chart-crosshair);
-  --color-chart-foreground-muted: var(--chart-foreground-muted);
-  --color-chart-foreground: var(--chart-foreground);
-  --color-chart-background: var(--chart-background);
 }
 
-/* shadcn's semantic names are pointed at the palette above rather than given
-   their own greys. Anything installed from a registry — shadcn, Kokonut,
-   Bklit — then inherits this app's colours, and because the palette re-points
-   itself under `prefers-color-scheme: dark`, dark mode comes along for free
-   with no second set of values to keep in sync. */
 :root {
-  --background: var(--color-canvas);
-  --foreground: var(--color-ink);
-  --card: var(--color-surface);
-  --card-foreground: var(--color-ink);
-  --popover: var(--color-surface);
-  --popover-foreground: var(--color-ink);
-  --primary: var(--color-brand);
-  --primary-foreground: var(--color-on-brand);
-  --secondary: var(--color-brand-soft);
-  --secondary-foreground: var(--color-brand);
-  --muted: var(--color-line);
-  --muted-foreground: var(--color-subtle);
-  --accent: var(--color-brand-soft);
-  --accent-foreground: var(--color-brand);
-  --destructive: var(--color-down);
-  --border: var(--color-line);
-  --input: var(--color-line);
-  --ring: var(--color-brand);
+  --background: var(--canvas);
+  --foreground: var(--ink);
+  --card: var(--surface);
+  --card-foreground: var(--ink);
+  --popover: var(--surface);
+  --popover-foreground: var(--ink);
+  --primary: var(--brand);
+  --primary-foreground: var(--on-brand);
+  --secondary: var(--brand-soft);
+  --secondary-foreground: var(--brand);
+  --muted: var(--line);
+  --muted-foreground: var(--subtle);
+  --accent: var(--brand-soft);
+  --accent-foreground: var(--brand);
+  --destructive: var(--down);
+  --border: var(--line);
+  --input: var(--line-strong);
+  --ring-color: var(--focus);
 
-  /* Chart series, for Bklit's dashboards. A spread around the brand hue plus
-     the two status colours, so a chart never looks foreign on the page. */
-  --chart-1: var(--color-brand);
-  --chart-2: oklch(62% 0.15 200);
-  --chart-3: var(--color-up);
-  --chart-4: oklch(70% 0.15 60);
-  --chart-5: var(--color-down);
+  /* Chart series, for Bklit's dashboards: a spread around the brand hue plus
+     the two reaction colours, so a chart never looks foreign on the page. */
+  --chart-1: var(--brand);
+  --chart-2: oklch(0.62 0.09 212);
+  --chart-3: var(--up);
+  --chart-4: oklch(0.70 0.09 60);
+  --chart-5: var(--down);
 
-  --radius: 0.75rem;
+  --radius: var(--radius-lg);
 
-  --sidebar: var(--color-surface);
-  --sidebar-foreground: var(--color-ink);
-  --sidebar-primary: var(--color-brand);
-  --sidebar-primary-foreground: var(--color-on-brand);
-  --sidebar-accent: var(--color-brand-soft);
-  --sidebar-accent-foreground: var(--color-brand);
-  --sidebar-border: var(--color-line);
-  --sidebar-ring: var(--color-brand);
-  --chart-background: oklch(1 0 0);
-  --chart-foreground: oklch(0.145 0.004 285);
-  --chart-foreground-muted: oklch(0.55 0.014 260);
-  --chart-line-primary: var(--chart-1);
-  --chart-line-secondary: var(--chart-2);
-  --chart-crosshair: oklch(0.4 0.1828 274.34);
-  --chart-grid: oklch(0.9 0 0);
-  --chart-brush-border: var(--chart-grid);
-  --chart-tooltip-background: oklch(0.21 0.006 285 / 0.8);
-  --chart-tooltip-foreground: oklch(0.985 0 0);
-  --chart-tooltip-muted: oklch(0.65 0.01 260);
-  --chart-marker-background: oklch(0.97 0.005 260);
-  --chart-marker-border: oklch(0.85 0.01 260);
-  --chart-marker-foreground: oklch(0.3 0.01 260);
-  --chart-label: oklch(0.45 0.01 260);
-  --chart-scale-01: oklch(0.98 0.003 106);
-  --chart-scale-02: oklch(0.92 0.008 106);
-  --chart-scale-03: oklch(0.82 0.015 106);
-  --chart-scale-04: oklch(0.68 0.02 106);
-  --chart-scale-05: oklch(0.55 0.025 106);
-  --chart-scale-pattern-color: oklch(0.96 0.005 106);
+  --sidebar: var(--surface);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--brand);
+  --sidebar-primary-foreground: var(--on-brand);
+  --sidebar-accent: var(--brand-soft);
+  --sidebar-accent-foreground: var(--brand);
+  --sidebar-border: var(--line);
+  --sidebar-ring: var(--focus);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
   }
   html {
     @apply font-sans;
   }
-}
-
-.dark {
-  --chart-1: oklch(1 0 none);
-  --chart-2: oklch(0.73 0 none);
-  --chart-3: oklch(0.51 0 none);
-  --chart-4: oklch(0.39 0 none);
-  --chart-5: oklch(0.32 0 none);
-  --chart-background: oklch(0.145 0 0);
-  --chart-foreground: oklch(0.45 0 0);
-  --chart-foreground-muted: oklch(0.65 0.01 260);
-  --chart-crosshair: oklch(0.45 0 0);
-  --chart-grid: oklch(0.25 0 0);
-  --chart-brush-border: var(--chart-grid);
-  --chart-marker-background: oklch(0.25 0.01 260);
-  --chart-marker-border: oklch(0.4 0.01 260);
-  --chart-marker-foreground: oklch(0.9 0 0);
-  --chart-label: oklch(0.75 0.01 260);
-  --chart-scale-01: oklch(0.28 0.03 270);
-  --chart-scale-02: oklch(0.38 0.04 270);
-  --chart-scale-03: oklch(0.48 0.05 270);
-  --chart-scale-04: oklch(0.58 0.06 270);
-  --chart-scale-05: oklch(0.68 0.07 270);
-  --chart-scale-pattern-color: oklch(0.145 0 0);
 }

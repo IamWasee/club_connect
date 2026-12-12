@@ -9,6 +9,8 @@ import {
 
 import { Avatar } from "@/components/Avatar";
 import type { User } from "@/demo/types";
+import { cardColorValue } from "@/demo/types";
+import { ClassTag } from "@/components/ClassTag";
 
 /**
  * The square person card used on the council page and on every club roster.
@@ -38,9 +40,19 @@ export function PersonCard({
   const facebook = person.facebook?.trim().replace(/^@/, "");
   // The address they chose to publish, never the one they signed in with.
   const email = person.publicEmail?.trim();
+  const own = cardColorValue(person.cardColor);
+  const interests = (person.interests ?? []).filter((t) => t.trim());
 
   return (
-    <article className="group relative flex flex-col rounded-2xl border border-line bg-surface/80 p-5 text-center shadow-[0_1px_2px_rgba(20,40,30,0.04),0_10px_28px_-16px_rgba(20,40,30,0.14)] backdrop-blur-[2px] transition-colors hover:border-ink/25">
+    <article className="group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-surface/80 p-5 text-center shadow-[0_1px_2px_rgba(20,40,30,0.04),0_10px_28px_-16px_rgba(20,40,30,0.14)] backdrop-blur-[2px] transition-colors hover:border-ink/25">
+      {own ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-16"
+          style={{ background: `linear-gradient(to bottom, color-mix(in oklch, ${own} 28%, transparent), transparent)` }}
+        />
+      ) : null}
+
       {onRemove ? (
         <button
           type="button"
@@ -52,13 +64,20 @@ export function PersonCard({
         </button>
       ) : null}
 
-      <div className="mx-auto">
+      <div
+        className="relative mx-auto rounded-full"
+        style={own ? { boxShadow: `0 0 0 3px var(--color-surface), 0 0 0 5px ${own}` } : undefined}
+      >
         <Avatar identity={person} size="xl" />
       </div>
 
       <h3 className="mt-4 text-balance font-display text-lg leading-tight">
         {person.displayName}
+        <ClassTag user={person} className="font-sans" />
       </h3>
+      {person.pronouns?.trim() ? (
+        <p className="mt-0.5 text-[11px] text-subtle">{person.pronouns}</p>
+      ) : null}
 
       {seat ? (
         <p
@@ -80,6 +99,23 @@ export function PersonCard({
 
       {person.bio?.trim() ? (
         <p className="mt-2.5 text-pretty text-[13px] leading-relaxed text-subtle">{person.bio}</p>
+      ) : null}
+
+      {interests.length > 0 ? (
+        <ul className="mt-3 flex flex-wrap justify-center gap-1.5" aria-label="Interests">
+          {interests.map((tag) => (
+            <li
+              key={tag}
+              className="rounded-full border px-2 py-0.5 text-[11px]"
+              style={{
+                borderColor: own ? `color-mix(in oklch, ${own} 45%, transparent)` : "var(--color-line)",
+                background: own ? `color-mix(in oklch, ${own} 12%, transparent)` : undefined,
+              }}
+            >
+              {tag}
+            </li>
+          ))}
+        </ul>
       ) : null}
 
       {instagram || facebook || email ? (

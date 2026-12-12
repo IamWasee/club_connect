@@ -6,6 +6,8 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 import { Avatar } from "@/components/Avatar";
 import { PersonBadges } from "@/components/Badges";
+import { DirectoryFilter } from "@/components/DirectoryFilter";
+import type { DirectoryFilters } from "@/components/DirectoryFilter";
 import { ClubMark } from "@/components/ClubArt";
 import { Card, EmptyState, PageHead, TextInput } from "@/components/ui";
 import { useActions, useDemo } from "@/demo/store";
@@ -13,11 +15,16 @@ import {
   ROLE_LABELS,
   canSeeDirectory,
   clubsICanInviteTo,
-  directoryByLetter,
+  classesPresent,
+  directoryByClass,
+  directoryPeople,
+  groupByLetter,
   membership,
+  sectionsPresent,
 } from "@/demo/selectors";
 import { useClickOutside } from "@/hooks/use-click-outside";
 import type { Club, User } from "@/demo/types";
+import { ClassTag } from "@/components/ClassTag";
 
 /**
  * The student directory.
@@ -30,20 +37,24 @@ import type { Club, User } from "@/demo/types";
 export default function DirectoryPage() {
   const { state, me } = useDemo();
   const [query, setQuery] = useState("");
+  const [order, setOrder] = useState<"az" | "za">("az");
+  const [view, setView] = useState<"class" | "az">("class");
+  const [filters, setFilters] = useState<DirectoryFilters>({ grades: [], sections: [] });
 
   const invitable = clubsICanInviteTo(state, me);
 
-  const groups = useMemo(() => {
-    const all = directoryByLetter(state);
-    const needle = query.trim().toLowerCase();
-    if (!needle) return all;
-    return all
-      .map((group) => ({
-        ...group,
-        people: group.people.filter((p) => p.displayName.toLowerCase().includes(needle)),
-      }))
-      .filter((group) => group.people.length > 0);
-  }, [state, query]);
+  // Both built from the profiles people actually saved, so a class or section
+  // is offered only once somebody is in it — no hardcoded list to go stale.
+  const classes = useMemo(() => classesPresent(state), [state]);
+  const sections = useMemo(() => sectionsPresent(state), [state]);
+
+  const people = useMemo(
+    () => directoryPeople(state, { query, ...filters, order }),
+    [state, query, filters, order],
+  );
+  const classGroups = useMemo(() => directoryByClass(people), [people]);
+  const letterGroups = useMemo(() => groupByLetter(people), [people]);
+  const filtered = filters.grades.length + filters.sections.length > 0;
 
   if (!canSeeDirectory(state, me)) {
     return (
@@ -60,7 +71,7 @@ export default function DirectoryPage() {
     );
   }
 
-  const total = groups.reduce((sum, group) => sum + group.people.length, 0);
+  const total = people.length;
 
   return (
     <>
@@ -82,32 +93,93 @@ export default function DirectoryPage() {
         }
       />
 
-      <div className="mb-6 max-w-sm">
-        <TextInput
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Filter by display name…"
-          aria-label="Filter the directory by display name"
-        />
+      <div className="mb-6 space-y-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="max-w-sm flex-1">
+            <TextInput
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search a name, a class, or a section…"
+              aria-label="Search the directory by name, class or section"
+            />
+          </div>
+
+          <div className="flex shrink-0 gap-1 rounded-full border border-line bg-paper p-1">
+            {(["class", "az"] as const).map((name) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={view === name}
+                onClick={() => setView(name)}
+                className={`inline-flex h-8 items-center rounded-full px-3 text-sm transition-colors duration-[var(--dur-2)] ${
+                  view === name
+                    ? "bg-surface font-semibold text-ink shadow-e1"
+                    : "font-medium text-subtle hover:text-ink"
+                }`}
+              >
+                {name === "class" ? "Class–Section" : "A–Z"}
+              </button>
+            ))}
+          </div>
+
+          <DirectoryFilter
+            classes={classes}
+            sections={sections}
+            value={filters}
+            onApply={setFilters}
+          />
+
+          {view === "az" ? (
+            <button
+              type="button"
+              onClick={() => setOrder((value) => (value === "az" ? "za" : "az"))}
+              aria-label={`Sort by name, currently ${order === "az" ? "A to Z" : "Z to A"}`}
+              className="inline-flex h-11 shrink-0 items-center rounded-sm border border-line-strong px-3 text-sm font-semibold transition-colors duration-[var(--dur-1)] hover:bg-surface-hi"
+            >
+              {order === "az" ? "A–Z" : "Z–A"}
+            </button>
+          ) : null}
+        </div>
+
+        {filtered ? (
+          <p className="text-sm text-subtle">
+            Showing{" "}
+            {filters.grades.length > 0
+              ? filters.grades.map((g) => `Class ${g}`).join(", ")
+              : "every class"}
+            {filters.sections.length > 0
+              ? ` · ${filters.sections.map((s) => `Section ${s}`).join(", ")}`
+              : ""}{" "}
+            ·{" "}
+            <button
+              type="button"
+              onClick={() => setFilters({ grades: [], sections: [] })}
+              className="underline underline-offset-2 hover:text-ink"
+            >
+              clear
+            </button>
+          </p>
+        ) : null}
       </div>
 
       {total === 0 ? (
-        <EmptyState>
+        <EmptyState title="Nobody here.">
           {query
             ? `Nobody matches “${query.trim()}”.`
-            : "No accounts yet. Add some from the Viewing as menu."}
+            : filtered
+              ? "Nobody is in the classes or sections you picked."
+              : "No authenticated profiles yet."}
         </EmptyState>
-      ) : (
+      ) : view === "az" ? (
         <div className="space-y-8">
-          {groups.map((group) => (
+          {letterGroups.map((group) => (
             <section key={group.letter}>
               <div className="mb-3 flex items-center gap-3">
                 <h2 className="font-display text-2xl text-subtle">{group.letter}</h2>
                 <span className="h-px flex-1 bg-line" />
                 <span className="text-xs tabular-nums text-subtle">{group.people.length}</span>
               </div>
-
               <ul className="grid gap-2 sm:grid-cols-2">
                 {group.people.map((person) => (
                   <li key={person.id}>
@@ -115,6 +187,43 @@ export default function DirectoryPage() {
                   </li>
                 ))}
               </ul>
+            </section>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-10">
+          {classGroups.map((group) => (
+            <section key={group.grade ?? "none"}>
+              <div className="mb-4 flex items-center gap-3">
+                <h2 className="font-display text-2xl">{group.label}</h2>
+                <span className="h-px flex-1 bg-line-strong" />
+                <span className="font-mono text-xs tabular-nums text-subtle">
+                  {group.count}
+                </span>
+              </div>
+
+              <div className="space-y-6">
+                {group.sections.map((bucket) => (
+                  <div key={bucket.section ?? "all"}>
+                    {bucket.label ? (
+                      <div className="mb-2 flex items-center gap-3">
+                        <h3 className="text-label uppercase text-subtle">{bucket.label}</h3>
+                        <span className="h-px flex-1 bg-line" />
+                        <span className="font-mono text-xs tabular-nums text-subtle">
+                          {bucket.people.length}
+                        </span>
+                      </div>
+                    ) : null}
+                    <ul className="grid gap-2 sm:grid-cols-2">
+                      {bucket.people.map((person) => (
+                        <li key={person.id}>
+                          <PersonRow person={person} clubs={invitable} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
             </section>
           ))}
         </div>
@@ -138,10 +247,11 @@ function PersonRow({ person, clubs }: { person: User; clubs: Club[] }) {
     <>
       <Avatar identity={person} size="sm" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{person.displayName}</span>
-        <span className="block truncate text-[11px] text-subtle">
-          {ROLE_LABELS[person.role]}
+        <span className="flex min-w-0 items-baseline text-sm font-medium">
+          <span className="truncate">{person.displayName}</span>
+          <ClassTag user={person} />
         </span>
+        <span className="block truncate text-[11px] text-subtle">{ROLE_LABELS[person.role]}</span>
       </span>
       {/* Council medal and club chips. Kept out of the truncating column so a
           long name shortens rather than pushing the badges off the row. */}

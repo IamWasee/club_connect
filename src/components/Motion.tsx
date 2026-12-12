@@ -8,40 +8,31 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
  * Shared motion. One easing curve and one duration scale across the app, so
  * transitions feel like one hand made them.
  *
- * Everything here is motivated: `Reveal` sequences a list so the eye lands on
- * the newest item first, `Overlay` shows a dialog arriving from its trigger,
- * and `Swap` covers a view change that would otherwise jump. Nothing loops,
- * and nothing gates whether content is readable.
+ * Everything here is motivated: `Overlay` shows a dialog arriving from its
+ * trigger, and `Swap` covers a view change that would otherwise jump. Nothing
+ * loops, and nothing gates whether content is readable.
  */
 
 export const EASE = [0.16, 1, 0.3, 1] as const;
 
 /**
- * Staggered entrance for a list. Ordinal drives the delay, capped so a long
- * feed does not make the last card wait.
+ * A list item. Deliberately not animated any more.
  *
- * This one is CSS, not Motion, and moves only the transform. A JS-driven
- * opacity fade leaves the card at `opacity: 0` whenever the animation never
- * gets a frame, which is what a throttled background tab does. Content must
- * never depend on an animation running to be readable.
+ * The design system is explicit that content has no entrance of any kind — no
+ * fade-in-up, no reveal-on-scroll — because a staggered list is one throttled
+ * tab away from leaving the feed unreadable. Motion is for feedback and
+ * overlays only. The wrapper stays so call sites keep their `index` prop and
+ * the rule is stated where someone would otherwise re-add the animation.
  */
 export function Reveal({
   children,
-  index = 0,
   className = "",
 }: {
   children: React.ReactNode;
   index?: number;
   className?: string;
 }) {
-  return (
-    <div
-      className={`reveal-rise ${className}`}
-      style={{ "--reveal-delay": `${Math.min(index, 6) * 50}ms` } as React.CSSProperties}
-    >
-      {children}
-    </div>
-  );
+  return className ? <div className={className}>{children}</div> : <>{children}</>;
 }
 
 /**
@@ -93,7 +84,7 @@ export function Overlay({
           animate={{ opacity: 1 }}
           exit={reduce ? { opacity: 1 } : { opacity: 0 }}
           transition={{ duration: 0.18, ease: EASE }}
-          className="fixed inset-0 z-[100] flex items-end justify-center overflow-y-auto overscroll-contain bg-[oklch(18%_0.02_155/0.55)] backdrop-blur-[2px] sm:items-start sm:p-4 sm:py-12"
+          className="fixed inset-0 z-[100] flex items-end justify-center overflow-y-auto overscroll-contain bg-[var(--overlay)] backdrop-blur-[2px] sm:items-start sm:p-4 sm:py-12"
         >
           <button
             type="button"

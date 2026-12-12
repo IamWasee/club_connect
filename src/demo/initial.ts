@@ -13,8 +13,9 @@ export const STARTER_CLUBS: Club[] = [
     name: "Football Club",
     description:
       "Training twice a week, matches on Saturdays. Eleven-a-side on the school pitch, plus five-a-side in the sports hall over winter. Every position, every skill level. Turn up to a session and we will find you a spot.",
-    themeColor: "#2f6b4f",
+    themeColor: "oklch(0.455 0.062 155)",
     pattern: "field",
+    logoUrl: null,
     bannerUrl: null,
     presidentId: null,
     vpId: null,
@@ -25,8 +26,9 @@ export const STARTER_CLUBS: Club[] = [
     name: "Debate Club",
     description:
       "Parliamentary and Lincoln-Douglas. We practise Tuesdays, argue about everything, and travel to four tournaments a year.",
-    themeColor: "#4a5a7b",
+    themeColor: "oklch(0.455 0.062 300)",
     pattern: "podium",
+    logoUrl: null,
     bannerUrl: null,
     presidentId: null,
     vpId: null,
@@ -37,8 +39,9 @@ export const STARTER_CLUBS: Club[] = [
     name: "Film Club",
     description:
       "Weekly screenings, monthly shorts, and one very ambitious spring festival. Bring strong opinions about lighting.",
-    themeColor: "#6b4a63",
+    themeColor: "oklch(0.455 0.062 338)",
     pattern: "filmstrip",
+    logoUrl: null,
     bannerUrl: null,
     presidentId: null,
     vpId: null,
@@ -49,8 +52,9 @@ export const STARTER_CLUBS: Club[] = [
     name: "Math Club",
     description:
       "Competition prep, proof nights, and problems that take a week to crack. No calculators, strong opinions about elegance.",
-    themeColor: "#a35a3a",
+    themeColor: "oklch(0.455 0.062 262)",
     pattern: "grid",
+    logoUrl: null,
     bannerUrl: null,
     presidentId: null,
     vpId: null,
@@ -61,8 +65,9 @@ export const STARTER_CLUBS: Club[] = [
     name: "STEM Club",
     description:
       "Builds, breadboards, and the science fair. Robotics, electronics, and whatever anyone turns up wanting to make.",
-    themeColor: "#2f6b6b",
+    themeColor: "oklch(0.455 0.062 212)",
     pattern: "circuit",
+    logoUrl: null,
     bannerUrl: null,
     presidentId: null,
     vpId: null,
@@ -73,8 +78,9 @@ export const STARTER_CLUBS: Club[] = [
     name: "Environmental Club",
     description:
       "Campus garden, the recycling audit, and the river clean-up. Small practical projects, done properly.",
-    themeColor: "#6b7a3a",
+    themeColor: "oklch(0.455 0.062 132)",
     pattern: "leaves",
+    logoUrl: null,
     bannerUrl: null,
     presidentId: null,
     vpId: null,
@@ -93,9 +99,16 @@ export function createEmpty(): DemoState {
     clubMembers: [],
     posts: [],
     reactions: [],
+    pollVotes: [],
+    clubResources: [],
     events: [],
     eventSignups: [],
     council: [],
+    councilRoles: [
+      { id: "president", label: "President" },
+      { id: "vice-president", label: "Vice President" },
+      { id: "member", label: "Member" },
+    ],
     currentUserId: "",
   };
 }
@@ -103,17 +116,43 @@ export function createEmpty(): DemoState {
 /** Hues offered wherever a picture gets picked. */
 export const AVATAR_HUES = [265, 12, 152, 200, 320, 40, 95, 240, 350, 175, 60, 290];
 
-/** Club theme colours offered when a club is created or edited. */
-/** One muted family, so any club a student creates still fits the page. */
+/**
+ * Club theme colours offered when a club is created or edited.
+ *
+ * The design system caps every club's chroma at 0.062 and varies hue only, so
+ * a club still reads as a neighbour of sage rather than as a new brand.
+ */
 export const CLUB_COLORS = [
-  "#2f6b4f",
-  "#4a5a7b",
-  "#6b4a63",
-  "#a35a3a",
-  "#2f6b6b",
-  "#6b7a3a",
-  "#7a4a4a",
+  "oklch(0.455 0.062 155)",
+  "oklch(0.455 0.062 132)",
+  "oklch(0.455 0.062 212)",
+  "oklch(0.455 0.062 262)",
+  "oklch(0.455 0.062 300)",
+  "oklch(0.455 0.062 338)",
+  "oklch(0.455 0.062 42)",
 ];
+
+/**
+ * The six seeded clubs have a token apiece, defined for both themes, so their
+ * accent lightens after dark along with everything else. A club a student
+ * creates has only the single colour they picked, which cannot flip — so it is
+ * mixed toward the page's own ink to keep it legible in either theme.
+ */
+const CLUB_ACCENT_TOKENS: Record<string, string> = {
+  football: "var(--club-football)",
+  debate: "var(--club-debate)",
+  film: "var(--club-film)",
+  math: "var(--club-math)",
+  stem: "var(--club-stem)",
+  environmental: "var(--club-environmental)",
+};
+
+export function accentFor(club: { slug: string; themeColor: string }): string {
+  return (
+    CLUB_ACCENT_TOKENS[club.slug] ??
+    `color-mix(in oklch, ${club.themeColor} 74%, var(--ink))`
+  );
+}
 
 /**
  * A picture built from initials and a hue, inlined as a data URI. Keeps the

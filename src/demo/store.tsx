@@ -11,18 +11,21 @@ import {
 } from "react";
 
 import { Onboarding } from "@/components/Onboarding";
-import { REALTIME_TABLES, db, ensureStarterClubs, loadAll } from "@/lib/db";
-import { getSupabase, isBackendConfigured } from "@/lib/supabase";
+import { ProfileSetup } from "@/components/ProfileSetup";
+import { POSTS_PAGE_SIZE, REALTIME_TABLES, db, ensureProfile, loadAll, loadMorePosts as fetchMorePosts, mapPostRow, mapPostRowSigned, mediaPath } from "@/lib/db";
+import { getSupabase } from "@/lib/supabase";
 import { DEFAULT_EVENT_COLOR } from "./calendar";
 import { STARTER_CLUBS, createEmpty, slugify } from "./initial";
-import { postStatusFor } from "./selectors";
-import { BIO_MAX } from "./types";
+import { needsProfileSetup, postStatusFor } from "./selectors";
+import { BIO_MAX, TAGS_MAX } from "./types";
 import type {
   Club,
   ClubPattern,
   CouncilSeat,
   DemoState,
+  ClubResource,
   Event,
+  Poll,
   Post,
   ReactionType,
   Role,
@@ -32,20 +35,15 @@ import type {
 /**
  * Application state.
  *
- * Two modes, decided once at startup by whether the Supabase env vars are set:
+ * The shared authenticated backend is the only supported mode:
  *
  *   backend  Everything lives in Postgres and is shared. Every client
  *            subscribes to changes, so one person's post appears on everyone
  *            else's screen without a refresh.
- *   local    Per-browser localStorage. The fallback while the project is being
- *            set up, so the app still runs with no configuration at all.
- *
- * Which account this browser is acting as stays local either way: there is no
- * login yet, so "who am I" is a per-device choice, not shared state.
+ * The active account always comes from the Supabase Auth session. The client
+ * never chooses an identity or persists one in localStorage.
  */
 const STORAGE_KEY = "clubconnect.demo.v2";
-const ACTING_AS_KEY = "clubconnect.actingAs";
-
 type Mode = "backend" | "local";
 
 type Ctx = {
@@ -56,7 +54,11 @@ type Ctx = {
   error: string | null;
   dismissError: () => void;
   update: (fn: (draft: DemoState) => DemoState) => void;
-  reset: () => void;
+  restore: (snapshot: DemoState) => void;
+  reportError: (message: string) => void;
+  loadMorePosts: () => Promise<void>;
+  /** Re-read everything from the backend. */
+  refresh: () => Promise<void>;
 };
 
 const DemoContext = createContext<Ctx | null>(null);
@@ -73,23 +75,6 @@ function loadLocal(): DemoState {
     return migrate(parsed);
   } catch {
     return createEmpty();
-  }
-}
-
-function readActingAs(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    return window.localStorage.getItem(ACTING_AS_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function writeActingAs(id: string) {
-  try {
-    window.localStorage.setItem(ACTING_AS_KEY, id);
-  } catch {
-    // Private mode. The choice just will not survive a refresh.
   }
 }
 
@@ -128,12 +113,28 @@ function migrate(state: DemoState): DemoState {
       status: post.status ?? "published",
       reviewedById: post.reviewedById ?? null,
       reviewedAt: post.reviewedAt ?? null,
+      pinned: post.pinned ?? false,
+      tags: post.tags ?? [],
+      poll: post.poll ?? null,
+    })),
+    pollVotes: state.pollVotes ?? [],
+    clubResources: state.clubResources ?? [],
+    councilRoles: state.councilRoles ?? [
+      { id: "president", label: "President" },
+      { id: "vice-president", label: "Vice President" },
+      { id: "member", label: "Member" },
+    ],
+    clubMembers: (state.clubMembers ?? []).map((m) => ({
+      ...m,
+      joinedAt: m.joinedAt ?? new Date(0).toISOString(),
     })),
     events: (state.events ?? []).map((event) => ({
       ...event,
       endDate: event.endDate ?? new Date(new Date(event.date).getTime() + 3_600_000).toISOString(),
       allDay: event.allDay ?? false,
       color: event.color ?? DEFAULT_EVENT_COLOR,
+      clubId: event.clubId ?? null,
+      createdAt: event.createdAt ?? event.date,
     })),
   };
 }
@@ -141,7 +142,7 @@ function migrate(state: DemoState): DemoState {
 /* ------------------------------------------------------------- the provider */
 
 export function DemoProvider({ children }: { children: React.ReactNode }) {
-  const [mode] = useState<Mode>(() => (isBackendConfigured() ? "backend" : "local"));
+  const [mode] = useState<Mode>("backend");
   const [state, setState] = useState<DemoState | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -150,13 +151,20 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
+      const supabase = getSupabase();
+      if (!supabase) throw new Error("Supabase is not configured.");
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData.session) {
+        setState({ ...createEmpty(), users: [], currentUserId: "" });
+        return;
+      }
+      const profileId = await ensureProfile();
       const next = await loadAll();
       if (!next) return;
       setError(null);
       setState((current) => ({
         ...next,
-        // A refetch must never change who this browser is acting as.
-        currentUserId: current?.currentUserId || readActingAs(),
+        currentUserId: current?.currentUserId || profileId,
       }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not reach the backend.");
@@ -168,24 +176,80 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     pending.current = setTimeout(() => void refresh(), 120);
   }, [refresh]);
 
-  useEffect(() => {
-    if (mode === "local") {
-      setState(loadLocal());
+  const applyRealtimeChange = useCallback((table: string, payload: { eventType: string; new: Record<string, any>; old: Record<string, any> }) => {
+    if (table !== "posts" && table !== "reactions" && table !== "poll_votes") {
+      scheduleRefresh();
       return;
     }
+    setState((current) => {
+      if (!current) return current;
+      if (table === "posts") {
+        const id = payload.eventType === "DELETE" ? payload.old.id : payload.new.id;
+        const without = current.posts.filter((post) => post.id !== id);
+        if (payload.eventType === "DELETE") return { ...current, posts: without };
 
+        // Paint the row now with an unsigned image, then swap in a signed URL
+        // when it arrives. Signing is a network call and this reducer is
+        // synchronous; a post must not wait on its picture to appear.
+        if (payload.new.image_url) {
+          void mapPostRowSigned(payload.new).then((signedPost) =>
+            setState((latest) =>
+              latest
+                ? {
+                    ...latest,
+                    posts: latest.posts.map((post) =>
+                      post.id === signedPost.id ? signedPost : post,
+                    ),
+                  }
+                : latest,
+            ),
+          );
+        }
+        const row = mapPostRow(payload.new);
+        // An edit (approve, pin, deny) keeps the post where it is; only a new
+        // post goes to the top of the feed.
+        return current.posts.some((post) => post.id === id)
+          ? { ...current, posts: current.posts.map((post) => (post.id === id ? row : post)) }
+          : { ...current, posts: [row, ...without] };
+      }
+      if (table === "reactions") {
+        const row = payload.eventType === "DELETE" ? payload.old : payload.new;
+        const without = current.reactions.filter(
+          (reaction) => !(reaction.postId === row.post_id && reaction.userId === row.user_id),
+        );
+        return payload.eventType === "DELETE"
+          ? { ...current, reactions: without }
+          : { ...current, reactions: [...without, { postId: row.post_id, userId: row.user_id, type: row.type }] };
+      }
+      const row = payload.eventType === "DELETE" ? payload.old : payload.new;
+      const without = current.pollVotes.filter(
+        (vote) => !(vote.postId === row.post_id && vote.userId === row.user_id),
+      );
+      return payload.eventType === "DELETE"
+        ? { ...current, pollVotes: without }
+        : { ...current, pollVotes: [...without, { postId: row.post_id, userId: row.user_id, optionId: row.option_id }] };
+    });
+  }, [scheduleRefresh]);
+
+  useEffect(() => {
     let cancelled = false;
 
     void (async () => {
       try {
-        await ensureStarterClubs();
+        const supabase = getSupabase();
+        if (!supabase) throw new Error("Supabase is not configured.");
+        const { data } = await supabase.auth.getSession();
+        if (!data.session) {
+          setState({ ...createEmpty(), users: [], currentUserId: "" });
+          return;
+        }
+        const profileId = await ensureProfile();
         const next = await loadAll();
         if (cancelled || !next) return;
 
-        const acting = readActingAs();
         setState({
           ...next,
-          currentUserId: next.users.some((u) => u.id === acting) ? acting : "",
+          currentUserId: profileId,
         });
       } catch (cause) {
         if (cancelled) return;
@@ -196,10 +260,22 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       }
     })();
 
+    const supabase = getSupabase();
+    const { data: authListener } = supabase?.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        setState({ ...createEmpty(), users: [], currentUserId: "" });
+      } else if (event === "SIGNED_IN") {
+        window.setTimeout(() => {
+          void ensureProfile().then(refresh);
+        }, 0);
+      }
+    }) ?? { data: { subscription: null } };
+
     return () => {
       cancelled = true;
+      authListener.subscription?.unsubscribe();
     };
-  }, [mode]);
+  }, [mode, refresh]);
 
   // Live updates: what anyone changes lands on every other open client.
   useEffect(() => {
@@ -209,7 +285,11 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
 
     const channel = supabase.channel("clubconnect");
     for (const table of REALTIME_TABLES) {
-      channel.on("postgres_changes", { event: "*", schema: "public", table }, scheduleRefresh);
+      channel.on(
+        "postgres_changes",
+        { event: "*", schema: "public", table },
+        (payload) => applyRealtimeChange(table, payload as { eventType: string; new: Record<string, any>; old: Record<string, any> }),
+      );
     }
     channel.subscribe();
 
@@ -217,7 +297,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       if (pending.current) clearTimeout(pending.current);
       void supabase.removeChannel(channel);
     };
-  }, [mode, scheduleRefresh]);
+  }, [mode, applyRealtimeChange]);
 
   // localStorage persistence, local mode only.
   useEffect(() => {
@@ -233,32 +313,33 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     setState((current) => {
       if (!current) return current;
       const next = fn(current);
-      if (next.currentUserId !== current.currentUserId) writeActingAs(next.currentUserId);
       return next;
     });
   }, []);
 
-  const reset = useCallback(() => {
-    writeActingAs("");
-    if (mode === "backend") {
-      void db
-        .wipeEverything()
-        .then(refresh)
-        .catch((cause: unknown) =>
-          setError(cause instanceof Error ? cause.message : "Could not clear the backend."),
-        );
-      return;
+  const restore = useCallback((snapshot: DemoState) => setState(snapshot), []);
+  const reportError = useCallback((message: string) => setError(message), []);
+
+  const loadMorePosts = useCallback(async () => {
+    try {
+      const nextPosts = await fetchMorePosts(state?.posts.length ?? 0);
+      setState((current) => current ? {
+        ...current,
+        posts: [...current.posts, ...nextPosts.filter((post) => !current.posts.some((item) => item.id === post.id))],
+        hasMorePosts: nextPosts.length === POSTS_PAGE_SIZE,
+      } : current);
+    } catch (cause) {
+      reportError(cause instanceof Error ? cause.message : "Could not load more posts.");
     }
-    setState(createEmpty());
-  }, [mode, refresh]);
+  }, [state?.posts.length, reportError]);
 
   const dismissError = useCallback(() => setError(null), []);
 
   const value = useMemo<Ctx | null>(() => {
     if (!state || state.users.length === 0) return null;
     const me = state.users.find((u) => u.id === state.currentUserId) ?? state.users[0];
-    return { state, me, mode, error, dismissError, update, reset };
-  }, [state, mode, error, dismissError, update, reset]);
+    return { state, me, mode, error, dismissError, update, restore, reportError, loadMorePosts, refresh };
+  }, [state, mode, error, dismissError, update, restore, reportError, loadMorePosts, refresh]);
 
   if (!state) {
     return (
@@ -270,6 +351,18 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
 
   if (!value) {
     return <Onboarding update={update} mode={mode} error={error} />;
+  }
+
+  // First run: a student who has never completed customisation gets the form
+  // instead of the app. It is inside the provider (it reads and writes the
+  // same user row) but replaces `children`, so there is no nav rail to click
+  // past it. Completing it sets `profileCompleted` and this stops matching.
+  if (needsProfileSetup(value.me)) {
+    return (
+      <DemoContext.Provider value={value}>
+        <ProfileSetup />
+      </DemoContext.Provider>
+    );
   }
 
   return <DemoContext.Provider value={value}>{children}</DemoContext.Provider>;
@@ -285,34 +378,8 @@ export function useDemo(): Ctx {
 
 export const newId = () => `x-${Math.random().toString(36).slice(2, 10)}`;
 
-export type NewAccount = {
-  displayName: string;
-  email: string;
-  pfpUrl: string | null;
-  role: Role;
-};
-
-/**
- * Add an account to a draft, and to the backend when there is one. Used by
- * onboarding, which runs before the context exists and so cannot use
- * `useActions`.
- */
-export function addAccount(draft: DemoState, input: NewAccount, signIn: boolean): DemoState {
-  const user: User = { id: newId(), ...input };
-  if (isBackendConfigured()) {
-    void db.upsertUser({ ...user }).catch((cause) => {
-      console.error("ClubConnect: could not save the first account", cause);
-    });
-  }
-  return {
-    ...draft,
-    users: [...draft.users, user],
-    currentUserId: signIn || draft.users.length === 0 ? user.id : draft.currentUserId,
-  };
-}
-
 export function useActions() {
-  const { update, reset, mode, state } = useDemo();
+  const { update, restore, reportError, mode, state, refresh } = useDemo();
 
   /**
    * Every action runs twice: locally so the UI responds immediately, then
@@ -321,34 +388,22 @@ export function useActions() {
    */
   const mutate = useCallback(
     (local: (draft: DemoState) => DemoState, remote?: () => Promise<void>) => {
+      const snapshot = state;
       update(local);
       if (mode !== "backend" || !remote) return;
       remote().catch((cause: unknown) => {
-        // The next realtime event or reload puts local state back in line with
-        // the server, so this is logged rather than thrown at the user.
-        console.error("ClubConnect write failed", cause);
+        restore(snapshot);
+        reportError(cause instanceof Error ? cause.message : "Could not save that change.");
+        // The snapshot can be older than other changes that did save (two quick
+        // actions, or a realtime update in between), so re-read the truth.
+        void refresh();
       });
     },
-    [update, mode],
+    [update, restore, reportError, mode, state, refresh],
   );
 
   return useMemo(
     () => ({
-      reset,
-
-      switchUser: (userId: string) => update((d) => ({ ...d, currentUserId: userId })),
-
-      createAccount: (input: NewAccount, signIn: boolean) => {
-        const user: User = { id: newId(), ...input };
-        mutate(
-          (d) => ({
-            ...d,
-            users: [...d.users, user],
-            currentUserId: signIn || d.users.length === 0 ? user.id : d.currentUserId,
-          }),
-          () => db.upsertUser(user),
-        );
-      },
 
       deleteAccount: (userId: string) =>
         mutate(
@@ -385,16 +440,35 @@ export function useActions() {
           () => db.deleteUser(userId),
         ),
 
-      setRole: (userId: string, role: Role) =>
+      /**
+       * The council role and a council seat travel together: being made
+       * council gives an ordinary seat (unless they already hold one), and
+       * going back to student gives the seat up. Otherwise someone could post on the
+       * Board while the Council page says there is no council.
+       */
+      setRole: (userId: string, role: Role) => {
+        const hasSeat = state.council.some((c) => c.userId === userId);
         mutate(
           (d) => ({
             ...d,
             users: d.users.map((u) => (u.id === userId ? { ...u, role } : u)),
             council:
-              role === "council" ? d.council : d.council.filter((c) => c.userId !== userId),
+              role === "council"
+                ? hasSeat
+                  ? d.council
+                  : [...d.council, { userId, role: "member" as const }]
+                : role === "student"
+                  ? d.council.filter((c) => c.userId !== userId)
+                  : d.council,
           }),
-          () => db.updateUser(userId, { role }),
-        ),
+          async () => {
+            await db.updateUser(userId, { role });
+            if (role === "council" && !hasSeat) await db.setCouncilSeat(userId, "member");
+            // Admins can sit on the council too, so only a student loses the seat.
+            if (role === "student" && hasSeat) await db.removeCouncilSeat(userId);
+          },
+        );
+      },
 
       updateProfile: (
         patch: Partial<
@@ -407,6 +481,13 @@ export function useActions() {
             | "facebook"
             | "publicEmail"
             | "contribution"
+            | "pronouns"
+            | "cardColor"
+            | "interests"
+            | "grade"
+            | "section"
+            | "phone"
+            | "profileCompleted"
           >
         >,
       ) => {
@@ -419,13 +500,26 @@ export function useActions() {
           () =>
             db.updateUser(id, {
               ...(patch.displayName !== undefined && { display_name: patch.displayName }),
-              ...(patch.pfpUrl !== undefined && { pfp_url: patch.pfpUrl }),
+              // State holds a signed, expiring URL for display; the row keeps
+              // the object path so the picture never rots.
+              ...(patch.pfpUrl !== undefined && {
+                pfp_url: patch.pfpUrl === null ? null : (mediaPath(patch.pfpUrl) ?? patch.pfpUrl),
+              }),
               ...(patch.bio !== undefined && { bio: patch.bio || null }),
               ...(patch.instagram !== undefined && { instagram: patch.instagram || null }),
               ...(patch.facebook !== undefined && { facebook: patch.facebook || null }),
               ...(patch.publicEmail !== undefined && { public_email: patch.publicEmail || null }),
               ...(patch.contribution !== undefined && {
                 contribution: patch.contribution || null,
+              }),
+              ...(patch.pronouns !== undefined && { pronouns: patch.pronouns || null }),
+              ...(patch.cardColor !== undefined && { card_color: patch.cardColor || null }),
+              ...(patch.interests !== undefined && { interests: patch.interests }),
+              ...(patch.grade !== undefined && { grade: patch.grade ?? null }),
+              ...(patch.section !== undefined && { section: patch.section || null }),
+              ...(patch.phone !== undefined && { phone: patch.phone || null }),
+              ...(patch.profileCompleted !== undefined && {
+                profile_completed: patch.profileCompleted,
               }),
             }),
         );
@@ -436,6 +530,8 @@ export function useActions() {
         title: string;
         content: string;
         imageUrl: string | null;
+        tags?: string[];
+        poll?: Poll | null;
       }) => {
         const me = state.users.find((u) => u.id === state.currentUserId);
         const post: Post = {
@@ -447,7 +543,10 @@ export function useActions() {
           status: me ? postStatusFor(state, input.clubId, me) : "pending",
           reviewedById: null,
           reviewedAt: null,
+          pinned: false,
           ...input,
+          tags: (input.tags ?? []).slice(0, TAGS_MAX),
+          poll: input.poll ?? null,
         };
         mutate(
           (d) => ({ ...d, posts: [post, ...d.posts] }),
@@ -461,6 +560,8 @@ export function useActions() {
               image_url: post.imageUrl,
               created_at: post.createdAt,
               status: post.status,
+              tags: post.tags,
+              poll: post.poll,
             }),
         );
       },
@@ -491,8 +592,80 @@ export function useActions() {
             ...d,
             posts: d.posts.filter((p) => p.id !== postId),
             reactions: d.reactions.filter((r) => r.postId !== postId),
+            pollVotes: d.pollVotes.filter((v) => v.postId !== postId),
           }),
           () => db.deletePost(postId),
+        ),
+
+      /**
+       * Pinning holds a post at the top of its own feed. Whoever may post in a
+       * place may pin there — a separate permission for it would be one more
+       * rule to explain for no gain.
+       */
+      togglePin: (postId: string) => {
+        const next = !state.posts.find((p) => p.id === postId)?.pinned;
+        mutate(
+          (d) => ({
+            ...d,
+            posts: d.posts.map((p) => (p.id === postId ? { ...p, pinned: next } : p)),
+          }),
+          () => db.setPostFlags(postId, { pinned: next }),
+        );
+      },
+
+      /**
+       * One vote each. Voting for the option you already picked takes the vote
+       * back, which is the same gesture the reaction bar uses.
+       */
+      votePoll: (postId: string, optionId: string) => {
+        const userId = state.currentUserId;
+        const mine = state.pollVotes.find((v) => v.postId === postId && v.userId === userId);
+        const clearing = mine?.optionId === optionId;
+
+        mutate(
+          (d) => ({
+            ...d,
+            pollVotes: clearing
+              ? d.pollVotes.filter((v) => !(v.postId === postId && v.userId === userId))
+              : [
+                  ...d.pollVotes.filter((v) => !(v.postId === postId && v.userId === userId)),
+                  { postId, userId, optionId },
+                ],
+          }),
+          () =>
+            clearing
+              ? db.clearPollVote(postId, userId)
+              : db.setPollVote(postId, userId, optionId),
+        );
+      },
+
+      addResource: (clubId: string, input: Omit<ClubResource, "id" | "clubId" | "createdBy" | "createdAt">) => {
+        const resource: ClubResource = {
+          ...input,
+          id: newId(),
+          clubId,
+          createdBy: state.currentUserId,
+          createdAt: new Date().toISOString(),
+        };
+        mutate(
+          (d) => ({ ...d, clubResources: [...d.clubResources, resource] }),
+          () =>
+            db.insertResource({
+              id: resource.id,
+              club_id: clubId,
+              label: resource.label,
+              url: resource.url,
+              kind: resource.kind,
+              created_by: resource.createdBy,
+              created_at: resource.createdAt,
+            }),
+        );
+      },
+
+      deleteResource: (id: string) =>
+        mutate(
+          (d) => ({ ...d, clubResources: d.clubResources.filter((r) => r.id !== id) }),
+          () => db.deleteResource(id),
         ),
 
       react: (postId: string, type: ReactionType) => {
@@ -528,8 +701,13 @@ export function useActions() {
         );
       },
 
-      createEvent: (input: Omit<Event, "id" | "createdBy">) => {
-        const event = { ...input, id: newId(), createdBy: state.currentUserId };
+      createEvent: (input: Omit<Event, "id" | "createdBy" | "createdAt">) => {
+        const event: Event = {
+          ...input,
+          id: newId(),
+          createdBy: state.currentUserId,
+          createdAt: new Date().toISOString(),
+        };
         mutate(
           (d) => ({ ...d, events: [...d.events, event] }),
           () =>
@@ -544,6 +722,8 @@ export function useActions() {
               location: event.location,
               image_url: event.imageUrl,
               created_by: event.createdBy,
+              club_id: event.clubId,
+              created_at: event.createdAt,
             }),
         );
       },
@@ -593,7 +773,7 @@ export function useActions() {
         mutate(
           (d) => ({
             ...d,
-            clubs: [...d.clubs, { id, slug, bannerUrl: null, ...input }],
+            clubs: [...d.clubs, { id, slug, logoUrl: null, bannerUrl: null, ...input }],
             clubMembers: [
               ...d.clubMembers,
               ...officers.map((userId) => ({
@@ -602,6 +782,7 @@ export function useActions() {
                 status: "accepted" as const,
                 role: "officer" as const,
                 invitedById: null,
+                joinedAt: new Date().toISOString(),
               })),
             ],
           }),
@@ -630,19 +811,28 @@ export function useActions() {
 
       updateClub: (
         clubId: string,
-        patch: Partial<Pick<Club, "description" | "themeColor" | "bannerUrl">>,
+        patch: Partial<Pick<Club, "description" | "themeColor" | "logoUrl" | "bannerUrl">>,
       ) =>
         mutate(
           (d) => ({
             ...d,
             clubs: d.clubs.map((c) => (c.id === clubId ? { ...c, ...patch } : c)),
           }),
-          () =>
-            db.updateClub(clubId, {
+          async () => {
+            await db.updateClub(clubId, {
               ...(patch.description !== undefined && { description: patch.description }),
               ...(patch.themeColor !== undefined && { theme_color: patch.themeColor }),
-              ...(patch.bannerUrl !== undefined && { banner_url: patch.bannerUrl }),
-            }),
+              // Keep the object path, never an expiring signed URL.
+              ...(patch.logoUrl !== undefined && {
+                logo_url: patch.logoUrl === null ? null : (mediaPath(patch.logoUrl) ?? patch.logoUrl),
+              }),
+              ...(patch.bannerUrl !== undefined && {
+                banner_url: patch.bannerUrl === null ? null : (mediaPath(patch.bannerUrl) ?? patch.bannerUrl),
+              }),
+            });
+            // A fresh upload is a bare path until it is signed; reload to sign it.
+            if (patch.logoUrl || patch.bannerUrl) void refresh();
+          },
         ),
 
       setClubOfficers: (clubId: string, presidentId: string | null, vpId: string | null) => {
@@ -667,6 +857,7 @@ export function useActions() {
                     status: "accepted" as const,
                     role: "officer" as const,
                     invitedById: already?.invitedById ?? null,
+                    joinedAt: already?.joinedAt ?? new Date().toISOString(),
                   };
                 }),
               ],
@@ -674,14 +865,24 @@ export function useActions() {
           },
           async () => {
             await db.updateClub(clubId, { president_id: presidentId, vp_id: vpId });
-            await db.upsertMembers(
-              officers.map((userId) => ({
+            // Outgoing officers stay in the club as ordinary members.
+            const outgoing = state.clubMembers.filter(
+              (m) => m.clubId === clubId && m.role === "officer" && !officers.includes(m.userId),
+            );
+            await db.upsertMembers([
+              ...outgoing.map((m) => ({
+                club_id: clubId,
+                user_id: m.userId,
+                status: m.status,
+                role: "member",
+              })),
+              ...officers.map((userId) => ({
                 club_id: clubId,
                 user_id: userId,
                 status: "accepted",
                 role: "officer",
               })),
-            );
+            ]);
           },
         );
       },
@@ -693,6 +894,8 @@ export function useActions() {
             clubs: d.clubs.filter((c) => c.id !== clubId),
             clubMembers: d.clubMembers.filter((m) => m.clubId !== clubId),
             posts: d.posts.filter((p) => p.clubId !== clubId),
+            clubResources: d.clubResources.filter((r) => r.clubId !== clubId),
+            events: d.events.filter((e) => e.clubId !== clubId),
           }),
           () => db.deleteClub(clubId),
         ),
@@ -706,7 +909,14 @@ export function useActions() {
               ...d,
               clubMembers: [
                 ...d.clubMembers,
-                { clubId, userId, status: "invited", role: "member", invitedById },
+                {
+                  clubId,
+                  userId,
+                  status: "invited" as const,
+                  role: "member" as const,
+                  invitedById,
+                  joinedAt: new Date().toISOString(),
+                },
               ],
             };
           },
@@ -731,17 +941,58 @@ export function useActions() {
             clubMembers: accept
               ? d.clubMembers.map((m) =>
                   m.clubId === clubId && m.userId === userId
-                    ? { ...m, status: "accepted" as const }
+                    ? // The join date is when they said yes, not when they were
+                      // asked — that is what the club's activity list means.
+                      { ...m, status: "accepted" as const, joinedAt: new Date().toISOString() }
                     : m,
                 )
               : d.clubMembers.filter((m) => !(m.clubId === clubId && m.userId === userId)),
           }),
           () =>
             accept
-              ? db.upsertMembers([
-                  { club_id: clubId, user_id: userId, status: "accepted", role: "member" },
-                ])
+              ? db.acceptMembership(clubId, userId)
               : db.deleteMember(clubId, userId),
+        );
+      },
+
+      requestToJoin: (clubId: string) => {
+        const userId = state.currentUserId;
+        mutate(
+          (d) => {
+            if (d.clubMembers.some((m) => m.clubId === clubId && m.userId === userId)) return d;
+            return {
+              ...d,
+              clubMembers: [
+                ...d.clubMembers,
+                {
+                  clubId,
+                  userId,
+                  status: "requested" as const,
+                  role: "member" as const,
+                  invitedById: null,
+                  joinedAt: new Date().toISOString(),
+                },
+              ],
+            };
+          },
+          () => db.requestMembership(clubId, userId),
+        );
+      },
+
+      /** The club's president or VP saying yes or no to a request to join. */
+      answerJoinRequest: (clubId: string, userId: string, accept: boolean) => {
+        mutate(
+          (d) => ({
+            ...d,
+            clubMembers: accept
+              ? d.clubMembers.map((m) =>
+                  m.clubId === clubId && m.userId === userId && m.status === "requested"
+                    ? { ...m, status: "accepted" as const, joinedAt: new Date().toISOString() }
+                    : m,
+                )
+              : d.clubMembers.filter((m) => !(m.clubId === clubId && m.userId === userId)),
+          }),
+          () => (accept ? db.acceptMembership(clubId, userId) : db.deleteMember(clubId, userId)),
         );
       },
 
@@ -755,6 +1006,20 @@ export function useActions() {
             ),
           }),
           () => db.deleteMember(clubId, userId),
+        );
+      },
+
+      createCouncilRole: (label: string) => {
+        const cleanLabel = label.trim().replace(/\s+/g, " ").slice(0, 40);
+        if (!cleanLabel) return;
+        const base = `custom-${slugify(cleanLabel)}`;
+        const existing = new Set(state.councilRoles.map((entry) => entry.id));
+        let id = base;
+        for (let n = 2; existing.has(id); n += 1) id = `${base}-${n}`;
+        const role = { id, label: cleanLabel };
+        mutate(
+          (d) => ({ ...d, councilRoles: [...d.councilRoles, role] }),
+          () => db.createCouncilRole({ ...role, createdBy: state.currentUserId }),
         );
       },
 
@@ -804,10 +1069,13 @@ export function useActions() {
           }),
           async () => {
             await db.removeCouncilSeat(userId);
-            await db.updateUser(userId, { role: "student" });
+            const person = state.users.find((user) => user.id === userId);
+            if (person?.role === "council") {
+              await db.updateUser(userId, { role: "student" });
+            }
           },
         ),
     }),
-    [mutate, update, reset, state],
+    [mutate, update, restore, reportError, state],
   );
 }

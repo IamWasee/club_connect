@@ -3,6 +3,7 @@
 import { useId } from "react";
 
 import { ClubScene } from "@/components/ClubScenes";
+import { accentFor } from "@/demo/initial";
 import type { Club } from "@/demo/types";
 
 /**
@@ -13,8 +14,33 @@ import type { Club } from "@/demo/types";
  * anchored to the bottom of the viewport and faded out toward the top, where
  * the masthead and the feed live. Text never has to compete with it.
  */
-export function ClubBackdrop({ club }: { club: Pick<Club, "pattern" | "themeColor"> }) {
+export function ClubBackdrop({
+  club,
+}: {
+  club: Pick<Club, "slug" | "pattern" | "themeColor"> & { bannerUrl?: string | null };
+}) {
   const id = useId();
+
+  // A club that has uploaded a background gets that instead of the drawn
+  // scene. Same placement and the same mask, so a photograph is held to the
+  // same rule the artwork is: anchored low, faded out before it reaches the
+  // masthead, and never competing with text.
+  if (club.bannerUrl) {
+    return (
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={club.bannerUrl}
+          alt=""
+          className="absolute inset-x-0 bottom-0 h-[78vh] w-full object-cover opacity-[0.22] dark:opacity-[0.3]"
+          style={{
+            maskImage:
+              "linear-gradient(to top, oklch(0 0 0) 0%, oklch(0 0 0) 34%, transparent 100%)",
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
@@ -22,7 +48,7 @@ export function ClubBackdrop({ club }: { club: Pick<Club, "pattern" | "themeColo
       <div
         className="absolute inset-0"
         style={{
-          background: `radial-gradient(120% 78% at 50% 106%, ${club.themeColor}26, transparent 72%)`,
+          background: `radial-gradient(120% 78% at 50% 106%, color-mix(in oklch, ${club.themeColor} 15%, transparent), transparent 72%)`,
         }}
       />
 
@@ -48,13 +74,12 @@ export function ClubBackdrop({ club }: { club: Pick<Club, "pattern" | "themeColo
           </mask>
         </defs>
 
-        {/* The ink is the club's colour pulled toward the page's own text
-            colour. `--color-ink` flips with the theme, so the drawing darkens
-            on paper and lightens on a dark canvas without a second palette. */}
+        {/* The ink is the club's own accent, and the strength is the design
+            system's `--club-scene` — 0.055 on paper, 0.085 after dark — so the
+            scene never has to be tuned per theme by hand. */}
         <g
           mask={`url(#mask-${id})`}
-          style={{ color: `color-mix(in oklab, ${club.themeColor} 62%, var(--color-ink))` }}
-          className="opacity-[0.3] dark:opacity-[0.34]"
+          style={{ color: accentFor(club), opacity: "var(--club-scene)" }}
           fill="currentColor"
           stroke="currentColor"
           strokeWidth="0"
@@ -76,7 +101,7 @@ export function ClubArtSwatch({
   club,
   className = "",
 }: {
-  club: Pick<Club, "pattern" | "themeColor">;
+  club: Pick<Club, "slug" | "pattern" | "themeColor">;
   className?: string;
 }) {
   return (
@@ -88,7 +113,7 @@ export function ClubArtSwatch({
     >
       <rect width="1440" height="900" fill={club.themeColor} opacity="0.09" />
       <g
-        style={{ color: `color-mix(in oklab, ${club.themeColor} 70%, var(--color-ink))` }}
+        style={{ color: accentFor(club) }}
         opacity="0.5"
         fill="currentColor"
         stroke="currentColor"

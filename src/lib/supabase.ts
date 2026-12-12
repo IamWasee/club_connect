@@ -3,12 +3,11 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 /**
- * The shared backend, or nothing.
+ * The shared authenticated backend, or nothing while it is being configured.
  *
  * When the two public env vars are missing or still placeholders, this returns
- * null and the app falls back to per-browser localStorage. That keeps the demo
- * runnable while the Supabase project is being set up, instead of a blank page
- * and a console error.
+ * null so the app can show a configuration error instead of pretending that a
+ * local browser identity is a real account.
  */
 const PLACEHOLDER =
   /^(placeholder|your-project|your-anon-key|changeme)|^https:\/\/(placeholder|your-project|example)\./i;
@@ -32,8 +31,7 @@ export function getSupabase(): SupabaseClient | null {
   const env = readEnv();
   cached = env
     ? createClient(env.url, env.key, {
-        // Nobody signs in yet, so there is no session to persist or refresh.
-        auth: { persistSession: false, autoRefreshToken: false },
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
         realtime: { params: { eventsPerSecond: 5 } },
       })
     : null;

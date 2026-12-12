@@ -7,9 +7,10 @@ import { ConfirmDialog } from "@/components/Dialogs";
 import { Linkify } from "@/components/Linkify";
 import { Button, EmptyState } from "@/components/ui";
 import { useActions, useDemo } from "@/demo/store";
-import { canReviewPosts, reviewQueue } from "@/demo/selectors";
+import { canDelete, canReviewPosts, reviewQueue } from "@/demo/selectors";
 import type { Submission } from "@/demo/selectors";
 import type { Club } from "@/demo/types";
+import { ClassTag } from "@/components/ClassTag";
 
 /**
  * A club's Review tab.
@@ -105,6 +106,7 @@ const STATUS = {
 
 function SubmissionCard({ post, canReview }: { post: Submission; canReview: boolean }) {
   const { reviewPost, deletePost } = useActions();
+  const { me } = useDemo();
   const [denying, setDenying] = useState(false);
   const author = post.author ?? { displayName: "Former student", pfpUrl: null };
   const tone = STATUS[post.status];
@@ -114,8 +116,9 @@ function SubmissionCard({ post, canReview }: { post: Submission; canReview: bool
       <header className="flex items-center gap-3">
         <Avatar identity={author} size="sm" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-semibold tracking-tight">
-            {author.displayName}
+          <p className="flex min-w-0 items-baseline text-[13px] font-semibold tracking-tight">
+            <span className="truncate">{author.displayName}</span>
+            <ClassTag user={author} />
           </p>
           <time dateTime={post.createdAt} className="text-xs text-subtle">
             {new Date(post.createdAt).toLocaleString(undefined, {
@@ -173,9 +176,11 @@ function SubmissionCard({ post, canReview }: { post: Submission; canReview: bool
 
       {canReview && post.status === "denied" ? (
         <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-line pt-4">
-          <Button variant="ghost" onClick={() => deletePost(post.id)}>
-            Remove from the list
-          </Button>
+          {canDelete(me) ? (
+            <Button variant="ghost" onClick={() => deletePost(post.id)}>
+              Remove from the list
+            </Button>
+          ) : null}
           <Button variant="ghost" onClick={() => reviewPost(post.id, true)}>
             Change your mind — publish it
           </Button>

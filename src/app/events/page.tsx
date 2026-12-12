@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 
 import { CalendarToolbar, MiniMonth } from "@/components/calendar/CalendarChrome";
+import { ClubChips, ScopeSwitch, usePersisted } from "@/components/calendar/ClubFilter";
+import type { CalendarScope } from "@/components/calendar/ClubFilter";
 import type { CalendarView } from "@/components/calendar/CalendarChrome";
 import { EventDialog } from "@/components/calendar/EventDialog";
 import { EventForm } from "@/components/calendar/EventForm";
@@ -11,7 +13,8 @@ import { TimeGrid } from "@/components/calendar/TimeGrid";
 import { EmptyState } from "@/components/ui";
 import { Swap } from "@/components/Motion";
 import { useDemo } from "@/demo/store";
-import { canManageEvents } from "@/demo/selectors";
+import { canManageEvents, clubsOf } from "@/demo/selectors";
+import { accentFor } from "@/demo/initial";
 import {
   addDays,
   addMonths,
@@ -42,9 +45,32 @@ export default function EventsPage() {
   const [openEvent, setOpenEvent] = useState<Event | null>(null);
   const [createAt, setCreateAt] = useState<Date | null>(null);
 
+  // The personal club calendar: only events from clubs you belong to (or run),
+  // each in its club's colour, with any club switchable off.
+  const [scope, setScope] = usePersisted<CalendarScope>("cc-calendar-scope", "clubs");
+  const [hidden, setHidden] = usePersisted<string[]>("cc-calendar-hidden-clubs", []);
+  const myClubs = useMemo(() => {
+    const mine = new Map(clubsOf(state, me.id).map((c) => [c.id, c]));
+    for (const club of state.clubs) {
+      if (club.presidentId === me.id || club.vpId === me.id) mine.set(club.id, club);
+    }
+    return [...mine.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [state, me.id]);
+
+  const events = useMemo(() => {
+    if (scope === "all") return state.events;
+    const byId = new Map(myClubs.map((c) => [c.id, c]));
+    return state.events
+      .filter((e) => e.clubId !== null && byId.has(e.clubId) && !hidden.includes(e.clubId))
+      .map((e) => ({ ...e, color: accentFor(byId.get(e.clubId as string) as (typeof myClubs)[number]) }));
+  }, [scope, state.events, myClubs, hidden]);
+
+  const toggleClub = (clubId: string) =>
+    setHidden(hidden.includes(clubId) ? hidden.filter((id) => id !== clubId) : [...hidden, clubId]);
+
   const busyDays = useMemo(() => {
     const days = new Set<string>();
-    for (const event of state.events) {
+    for (const event of events) {
       // Mark every day a multi-day event touches, so the mini month is honest.
       const last = startOfDay(eventEnd(event));
       for (let day = startOfDay(eventStart(event)); day <= last; day = addDays(day, 1)) {
@@ -52,7 +78,7 @@ export default function EventsPage() {
       }
     }
     return days;
-  }, [state.events]);
+  }, [events]);
 
   function step(direction: -1 | 1) {
     if (view === "month") setAnchor(addMonths(anchor, direction));
@@ -87,6 +113,15 @@ export default function EventsPage() {
         onCreate={mayManage ? () => startCreate?.(new Date()) : undefined}
       />
 
+      <div className="mb-4 flex flex-col gap-3">
+        <ScopeSwitch scope={scope} onScope={setScope} />
+        {scope === "clubs" ? (
+          <div className="lg:hidden">
+            <ClubChips clubs={myClubs} hidden={hidden} onToggle={toggleClub} layout="row" />
+          </div>
+        ) : null}
+      </div>
+
       <div className="flex flex-col gap-4 lg:flex-row">
         <aside className="hidden w-56 shrink-0 lg:block">
           <MiniMonth
@@ -96,6 +131,14 @@ export default function EventsPage() {
             onSelect={(day) => setAnchor(day)}
             onStep={(direction) => setAnchor(addMonths(anchor, direction))}
           />
+          {scope === "clubs" ? (
+            <div className="mt-4">
+              <p className="mb-2 px-1 text-[11px] font-medium uppercase tracking-[0.16em] text-subtle">
+                Your clubs
+              </p>
+              <ClubChips clubs={myClubs} hidden={hidden} onToggle={toggleClub} />
+            </div>
+          ) : null}
           <p className="mt-3 px-1 text-xs leading-relaxed text-subtle">
             {mayManage
               ? "Click any day or hour to add an event there."
@@ -108,7 +151,7 @@ export default function EventsPage() {
           {view === "month" ? (
             <MonthGrid
               month={anchor}
-              events={state.events}
+              events={events}
               onOpenEvent={setOpenEvent}
               onOpenDay={openDay}
               onCreateAt={startCreate}
@@ -118,7 +161,7 @@ export default function EventsPage() {
           {view === "week" ? (
             <TimeGrid
               days={weekDays(anchor)}
-              events={state.events}
+              events={events}
               onOpenEvent={setOpenEvent}
               onCreateAt={startCreate}
             />
@@ -127,14 +170,14 @@ export default function EventsPage() {
           {view === "day" ? (
             <TimeGrid
               days={[anchor]}
-              events={state.events}
+              events={events}
               onOpenEvent={setOpenEvent}
               onCreateAt={startCreate}
             />
           ) : null}
 
           {view === "schedule" ? (
-            <ScheduleView events={state.events} onOpenEvent={setOpenEvent} />
+            <ScheduleView events={events} onOpenEvent={setOpenEvent} />
           ) : null}
           </Swap>
         </div>

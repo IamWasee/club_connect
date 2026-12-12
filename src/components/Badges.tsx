@@ -24,7 +24,11 @@ const STAR =
   "M12 2.6 L14.7 8.9 L21.4 9.5 L16.3 14 L17.8 20.6 L12 17.1 L6.2 20.6 L7.7 14 L2.6 9.5 L9.3 8.9 Z";
 
 export function CouncilStar({ seat, size = 18 }: { seat: CouncilSeat; size?: number }) {
-  const tier = STAR_TIERS[seat];
+  const tier = STAR_TIERS[seat] ?? {
+    label: seat.replace(/-/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()),
+    ink: "#5f7f75",
+    ring: "#3c5c53",
+  };
 
   return (
     <span

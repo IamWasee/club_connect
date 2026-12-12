@@ -1,89 +1,122 @@
 "use client";
 
-import { ClubMark } from "@/components/ClubArt";
+import { ClockIcon, MedalIcon, UserCircleDashedIcon } from "@phosphor-icons/react";
+
+import { Avatar } from "@/components/Avatar";
+import { Badge } from "@/components/ui";
+import { accentFor } from "@/demo/initial";
 import type { Club, User } from "@/demo/types";
 
 /**
  * A club's header.
  *
- * The old one was a colour banner with the name knocked out over the bottom of
- * it, which is the Google Classroom card and nothing else — the picture did no
- * work, and the same layout served every club. This is a masthead instead: a
- * rule, a kicker, the name set as large as it will go, and the club's numbers
- * on a hairline rail underneath. The picture now lives behind the whole page
- * (see `ClubBackdrop`), which is where a club's artwork can actually be big.
+ * Replaces the banner image that made every club look the same. Type-led: a
+ * monogram tile, the name in Archivo at d2, one line of description, then a
+ * stats strip on a hairline rule. A club's identity comes from the full-page
+ * scene behind the page and from the accent used here — never from a
+ * photograph across the top.
  */
 export function ClubMasthead({
   club,
-  president,
+  people,
+  roster,
   memberCount,
-  officerCount,
   postCount,
+  meetingNote,
   action,
 }: {
   club: Club;
-  president: User | null;
+  people: { president: User | null; vp: User | null };
+  roster: User[];
   memberCount: number;
-  officerCount: number;
   postCount: number;
+  meetingNote?: string;
   action?: React.ReactNode;
 }) {
-  const stats: Array<[label: string, value: string]> = [
-    ["Members", String(memberCount)],
-    ["Officers", String(officerCount)],
-    ["Posts", String(postCount)],
-  ];
+  const accent = accentFor(club);
+  const officerNames = [
+    people.president ? `${people.president.displayName} · President` : null,
+    people.vp ? `${people.vp.displayName} · VP` : null,
+  ].filter((entry): entry is string => entry !== null);
 
   return (
-    <header>
-      <p className="flex items-center gap-3 text-[11px] font-medium uppercase tracking-[0.18em] text-subtle">
-        <span aria-hidden="true" className="h-px w-8" style={{ background: club.themeColor }} />
-        Club
-        <span aria-hidden="true" className="text-subtle/50">
-          /
+    <header className="grid gap-4">
+      <div className="flex flex-wrap items-start gap-4">
+        <span
+          aria-hidden="true"
+          className="grid h-[46px] w-[46px] flex-none place-items-center rounded-sm font-display text-[1.35rem] tracking-[-0.045em] text-surface"
+          style={{ background: accent }}
+        >
+          {club.name.slice(0, 2).toUpperCase()}
         </span>
-        <span className="truncate" style={{ color: club.themeColor }}>
-          {president ? `Led by ${president.displayName}` : "Seat vacant"}
-        </span>
-      </p>
 
-      <div className="mt-5 flex items-start gap-4 sm:gap-5">
-        <ClubMark club={club} size="xl" />
-        {/* Not animated, for the same reason the other page headings are not:
-            an entrance that stalls leaves the page's own name unreadable. */}
-        <h1 className="text-balance font-display text-[2.5rem] leading-[0.9] sm:text-6xl">
-          {club.name}
-        </h1>
+        <div className="grid min-w-[16ch] flex-1 gap-2">
+          <span className="text-label uppercase text-subtle">Club</span>
+          {/* Not animated, for the same reason the other page headings are
+              not: an entrance that stalls leaves the page's own name
+              unreadable. */}
+          <h1 className="text-balance text-d3 sm:text-d2">{club.name}</h1>
+          {club.description ? (
+            <p className="max-w-[var(--measure-prose)] text-pretty text-lg leading-[var(--leading-normal)] text-subtle">
+              {club.description}
+            </p>
+          ) : null}
+        </div>
+
+        {action ? <div className="flex flex-none gap-2.5 pt-2.5">{action}</div> : null}
       </div>
 
-      {club.description ? (
-        <p className="mt-5 max-w-[54ch] text-[15px] leading-relaxed text-subtle">
-          {club.description}
-        </p>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t border-line-strong pt-3 text-sm text-subtle">
+        <span className="inline-flex items-center gap-2">
+          {roster.length > 0 ? (
+            <span className="inline-flex items-center">
+              {roster.slice(0, 5).map((person, index) => (
+                <span key={person.id} className={index ? "-ml-1.5" : ""}>
+                  <Avatar identity={person} size="xs" />
+                </span>
+              ))}
+            </span>
+          ) : null}
+          {/* An avatar stack alone is decoration; the written total is the
+              part that carries the information. */}
+          {memberCount} {memberCount === 1 ? "member" : "members"}
+        </span>
 
-      <div className="mt-7 flex flex-wrap items-end justify-between gap-x-8 gap-y-5 border-y border-line py-4">
-        <dl className="flex flex-wrap items-baseline gap-x-9 gap-y-3">
-          {stats.map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-[10px] font-medium uppercase tracking-[0.18em] text-subtle">
-                {label}
-              </dt>
-              <dd className="mt-1.5 font-display text-2xl leading-none">{value}</dd>
-            </div>
-          ))}
-        </dl>
+        {officerNames.length > 0 ? (
+          <span className="inline-flex items-center gap-1.5">
+            <MedalIcon size={13} weight="fill" aria-hidden="true" className="text-brand" />
+            {officerNames.join(" · ")}
+          </span>
+        ) : (
+          <Badge tone="outline">
+            <UserCircleDashedIcon size={12} weight="bold" aria-hidden="true" />
+            Officer seats open
+          </Badge>
+        )}
 
-        {action ? <div className="shrink-0">{action}</div> : null}
+        {meetingNote ? (
+          <span className="inline-flex items-center gap-1.5">
+            <ClockIcon size={13} aria-hidden="true" />
+            {meetingNote}
+          </span>
+        ) : null}
+
+        <span className="ml-auto font-mono text-xs">
+          {postCount} {postCount === 1 ? "post" : "posts"}
+        </span>
       </div>
     </header>
   );
 }
 
 /**
- * Section switcher. A segmented control rather than the underlined tab strip
- * every school portal ships with; the active segment carries the club colour,
- * which is the one place the colour is allowed to be solid.
+ * Segmented control.
+ *
+ * Seven tabs on a club page, so it scrolls horizontally on phones. The active
+ * tab is a filled pill, not an underline — an underline at 13px is not enough
+ * signal at phone width, and the underlined tab strip is the school-portal
+ * tell this redesign exists to remove. Counts ride inside the tab, because the
+ * number is usually the reason to go there.
  */
 export function ClubTabs<T extends string>({
   tabs,
@@ -97,9 +130,10 @@ export function ClubTabs<T extends string>({
   onSelect: (id: T) => void;
 }) {
   return (
-    <nav
+    <div
+      role="tablist"
       aria-label="Sections"
-      className="mt-7 inline-flex max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-surface/70 p-1 backdrop-blur-[2px]"
+      className="mt-6 flex max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-paper p-1 [scrollbar-width:none]"
     >
       {tabs.map(({ id, label, count }) => {
         const selected = id === active;
@@ -107,22 +141,29 @@ export function ClubTabs<T extends string>({
           <button
             key={id}
             type="button"
-            aria-current={selected ? "page" : undefined}
+            role="tab"
+            aria-selected={selected}
             onClick={() => onSelect(id)}
-            style={selected ? { background: accent, color: "#fff" } : undefined}
-            className={`inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
-              selected ? "" : "text-subtle hover:bg-brand-soft hover:text-ink"
+            className={`inline-flex min-h-[2.375rem] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-sm transition-colors duration-[var(--dur-2)] ease-[var(--ease-standard)] ${
+              selected
+                ? "bg-surface font-semibold text-ink shadow-e1"
+                : "font-medium text-subtle hover:text-ink"
             }`}
+            style={selected ? { color: accent } : undefined}
           >
             {label}
             {count !== undefined ? (
-              <span className={`text-xs tabular-nums ${selected ? "opacity-70" : "opacity-60"}`}>
+              <span
+                className={`rounded-xs px-1.5 font-mono text-xs ${
+                  selected ? "bg-brand-soft text-brand" : "bg-surface-hi text-subtle"
+                }`}
+              >
                 {count}
               </span>
             ) : null}
           </button>
         );
       })}
-    </nav>
+    </div>
   );
 }

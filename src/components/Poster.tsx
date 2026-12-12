@@ -72,9 +72,11 @@ export function SparkleTrio({ className = "" }: { className?: string }) {
 }
 
 /**
- * Page header. Poster proportions: a small tracked label, then the headline set
- * as large as the phrase allows, then a rule. Used on every page so the app
- * reads as one publication.
+ * Page header. Poster proportions: an 11px tracked label, one big Archivo
+ * headline set hard, an optional line of standfirst, then a hairline rule.
+ *
+ * The rule is what makes it a poster rather than a heading — it closes the
+ * block. Painted at full opacity always; this block never animates.
  */
 export function PageHead({
   label,
@@ -88,32 +90,28 @@ export function PageHead({
   action?: React.ReactNode;
 }) {
   return (
-    <header className="mb-8">
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between">
-        <div className="min-w-0">
-          {label ? (
-            <p className="mb-3 text-[11px] font-medium uppercase tracking-[0.18em] text-subtle">
-              {label}
-            </p>
-          ) : null}
+    <header className="mb-8 grid gap-3">
+      {label ? (
+        <span className="text-label uppercase text-subtle">{label}</span>
+      ) : null}
 
-          {/* Deliberately not animated. An entrance on the page's primary
-              heading stalls at partial opacity whenever the tab is throttled,
-              which leaves the most important text on the page unreadable.
-              Motion belongs on feedback and dialogs, not on legibility. */}
-          <h1 className="text-balance font-display text-[2rem] leading-[0.95] sm:text-5xl">
-            {title}
-          </h1>
-
-          {lede ? (
-            <p className="mt-3 max-w-[52ch] text-sm leading-relaxed text-subtle">{lede}</p>
-          ) : null}
-        </div>
-
-        {action ? <div className="shrink-0 sm:pt-1">{action}</div> : null}
+      <div className="flex flex-wrap items-end gap-6">
+        {/* Deliberately not animated. An entrance on the page's primary
+            heading stalls at partial opacity whenever the tab is throttled,
+            which leaves the most important text on the page unreadable.
+            Motion belongs on feedback and dialogs, not on legibility. */}
+        <h1 className="min-w-[12ch] flex-1 text-balance text-d3 sm:text-d2">{title}</h1>
+        {action ? <div className="flex gap-2.5 pb-1">{action}</div> : null}
       </div>
 
-      <SparkleRule className="mt-6" />
+      {lede ? (
+        <p className="max-w-[var(--measure-prose)] text-pretty text-lg leading-[var(--leading-normal)] text-subtle">
+          {lede}
+        </p>
+      ) : null}
+
+      <span aria-hidden="true" className="mt-0.5 h-px bg-line-strong" />
     </header>
   );
 }
+
